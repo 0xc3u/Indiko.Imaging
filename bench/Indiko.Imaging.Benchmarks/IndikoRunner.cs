@@ -25,6 +25,7 @@ public sealed class IndikoRunner : ScenarioRunner
         ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg",
         ScenarioKind.Convert => CanDecode(scenario.Input),
         ScenarioKind.Process => CanDecode(scenario.Input) && scenario.Arg("op") is "invert" or "chain" or "brightness" or "contrast" or "grayscale" or "resize",
+        ScenarioKind.Pipeline => scenario.Id == "pipeline/thumbnail-jpeg",
         _ => false,
     };
 
@@ -82,6 +83,24 @@ public sealed class IndikoRunner : ScenarioRunner
                 var describe = Operation(scenario);
                 var source = _source;
                 _run = () => source.Derive(describe);
+                break;
+            }
+
+            case ScenarioKind.Pipeline:
+            {
+                // Decode straight to about the target size, fit it exactly, encode.
+                var options = new LoadOptions { TargetSize = new Size(800, 600) };
+                var fit = new ResizeOptions { Size = new Size(800, 600), Mode = FitMode.Max, Filter = Resampler.Lanczos3 };
+                var jpeg = new Formats.Jpeg.JpegEncoder { Quality = 85 };
+                _reusesOutput = true;
+                _run = () =>
+                {
+                    using var image = Image.Load(bytes, options);
+                    image.Apply(p => p.Resize(fit));
+                    _output.SetLength(0);
+                    image.Save(_output, jpeg);
+                    return _output;
+                };
                 break;
             }
 

@@ -26,6 +26,12 @@ internal sealed class JpegDecoder
     private int _adobeTransform = -1;
     private bool _jfif;
     private int _eobRun;
+    private bool _arithmetic;
+    private readonly byte[] _dcLower = [0, 0, 0, 0];
+    private readonly byte[] _dcUpper = [1, 1, 1, 1];
+    private readonly byte[] _acKx = [5, 5, 5, 5];
+    private readonly byte[][] _dcStats = [new byte[64], new byte[64], new byte[64], new byte[64]];
+    private readonly byte[][] _acStats = [new byte[256], new byte[256], new byte[256], new byte[256]];
 
     private JpegDecoder(LoadOptions options)
     {
@@ -95,7 +101,12 @@ internal sealed class JpegDecoder
                 case 0xC3 or 0xC5 or 0xC6 or 0xC7 or 0xCB or 0xCD or 0xCE or 0xCF:
                     throw new ImageFormatNotSupportedException($"JPEG process SOF{marker - 0xC0} (lossless or hierarchical) is not supported.");
                 case 0xC9 or 0xCA:
-                    throw new ImageFormatNotSupportedException("Arithmetic-coded JPEG is not supported yet.");
+                    _arithmetic = true;
+                    ReadFrame(body, progressive: marker == 0xCA);
+                    break;
+                case 0xCC:
+                    ReadArithmeticConditioning(body);
+                    break;
                 case 0xC4:
                     ReadHuffman(body);
                     break;
@@ -200,6 +211,26 @@ internal sealed class JpegDecoder
             }
 
             c.Coefficients = new short[count64];
+        }
+    }
+
+    /// <summary>DAC: conditioning bounds for DC statistics, K for AC (T.81 B.2.4.3).</summary>
+    private void ReadArithmeticConditioning(ReadOnlySpan<byte> body)
+    {
+        for (var i = 0; i + 1 < body.Length; i += 2)
+        {
+            var cls = body[i] >> 4;
+            var id = body[i] & 3;
+            var value = body[i + 1];
+            if (cls == 0)
+            {
+                _dcLower[id] = (byte)(value & 15);
+                _dcUpper[id] = (byte)(value >> 4);
+            }
+            else
+            {
+                _acKx[id] = value;
+            }
         }
     }
 
@@ -355,7 +386,10 @@ internal sealed class JpegDecoder
                 ?? throw new InvalidImageContentException($"A JPEG scan refers to unknown component {id}.");
             component.DcTable = _dc[tables >> 4];
             component.AcTable = _ac[tables & 15];
+            component.DcTableId = tables >> 4;
+            component.AcTableId = tables & 15;
             component.DcPredictor = 0;
+            component.DcContext = 0;
             scan[i] = component;
         }
 
@@ -364,6 +398,11 @@ internal sealed class JpegDecoder
         var ah = header[3 + count * 2] >> 4;
         var al = header[3 + count * 2] & 15;
         _eobRun = 0;
+
+        if (_arithmetic)
+        {
+            return DecodeArithmeticScan(data, scan, ss, se, ah, al, start);
+        }
 
         var reader = new JpegBitReader(data, start);
         try
@@ -653,6 +692,290 @@ internal sealed class JpegDecoder
         }
     }
 
+    // ---------------- arithmetic coding (T.81 F.2.4 and G.2) ----------------
+
+    private byte _fixedBin;
+
+    private void ResetStatistics(JpegComponent[] scan)
+    {
+        foreach (var stats in _dcStats)
+        {
+            Array.Clear(stats);
+        }
+
+        foreach (var stats in _acStats)
+        {
+            Array.Clear(stats);
+        }
+
+        foreach (var c in scan)
+        {
+            c.DcPredictor = 0;
+            c.DcContext = 0;
+        }
+
+        _fixedBin = 113; // the non-adapting state: Qe 0x5A1D, probability one half
+    }
+
+    private int DecodeArithmeticScan(ReadOnlySpan<byte> data, JpegComponent[] scan, int ss, int se, int ah, int al, int start)
+    {
+        var reader = new JpegArithmeticReader(data, start);
+        ResetStatistics(scan);
+        var restart = _restartInterval;
+        var todo = restart;
+
+        void Interval(ref JpegArithmeticReader r)
+        {
+            r.Restart();
+            ResetStatistics(scan);
+        }
+
+        if (scan.Length == 1)
+        {
+            var c = scan[0];
+            var columns = (c.Width + 7) / 8;
+            var rows = (c.Height + 7) / 8;
+            for (var by = 0; by < rows; by++)
+            {
+                for (var bx = 0; bx < columns; bx++)
+                {
+                    if (restart > 0 && todo-- == 0)
+                    {
+                        Interval(ref reader);
+                        todo = restart - 1;
+                    }
+
+                    ArithmeticBlock(ref reader, c, c.Coefficients.AsSpan((by * c.BlocksPerLine + bx) * 64, 64), ss, se, ah, al);
+                }
+            }
+        }
+        else
+        {
+            for (var my = 0; my < _mcusY; my++)
+            {
+                for (var mx = 0; mx < _mcusX; mx++)
+                {
+                    if (restart > 0 && todo-- == 0)
+                    {
+                        Interval(ref reader);
+                        todo = restart - 1;
+                    }
+
+                    foreach (var c in scan)
+                    {
+                        for (var v = 0; v < c.V; v++)
+                        {
+                            for (var h = 0; h < c.H; h++)
+                            {
+                                var block = c.Coefficients.AsSpan(((my * c.V + v) * c.BlocksPerLine + mx * c.H + h) * 64, 64);
+                                ArithmeticBlock(ref reader, c, block, ss, se, ah, al);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        var position = reader.Position;
+        while (position + 1 < data.Length && !(data[position] == 0xFF && data[position + 1] is not (0x00 or (>= 0xD0 and <= 0xD7))))
+        {
+            position++;
+        }
+
+        return position;
+    }
+
+    private void ArithmeticBlock(ref JpegArithmeticReader reader, JpegComponent c, Span<short> block, int ss, int se, int ah, int al)
+    {
+        if (ss == 0 && ah == 0)
+        {
+            block[0] = (short)(ArithmeticDc(ref reader, c) << al);
+        }
+        else if (ss == 0)
+        {
+            if (reader.Decode(ref _fixedBin) != 0)
+            {
+                block[0] |= (short)(1 << al);
+            }
+        }
+
+        if (!_progressive)
+        {
+            ArithmeticAc(ref reader, c, block, 1, 63, 0);
+        }
+        else if (ss > 0 && ah == 0)
+        {
+            ArithmeticAc(ref reader, c, block, ss, se, al);
+        }
+        else if (ss > 0)
+        {
+            ArithmeticAcRefine(ref reader, c, block, ss, se, al);
+        }
+    }
+
+    /// <summary>A DC difference (F.1.4.4.1, decoded per F.2.4.1), added to the predictor.</summary>
+    private int ArithmeticDc(ref JpegArithmeticReader reader, JpegComponent c)
+    {
+        var stats = _dcStats[c.DcTableId];
+        var s = c.DcContext;
+        if (reader.Decode(ref stats[s]) == 0)
+        {
+            c.DcContext = 0;
+            return c.DcPredictor;
+        }
+
+        var sign = reader.Decode(ref stats[s + 1]);
+        s += 2 + sign;
+        var m = reader.Decode(ref stats[s]);
+        if (m != 0)
+        {
+            s = 20;
+            while (reader.Decode(ref stats[s]) != 0)
+            {
+                if ((m <<= 1) == 0x8000)
+                {
+                    throw new InvalidImageContentException("Corrupt arithmetic-coded JPEG data.");
+                }
+
+                s++;
+            }
+        }
+
+        // Conditioning category for the next difference (F.1.4.4.1.2).
+        var lower = (1 << _dcLower[c.DcTableId]) >> 1;
+        var upper = (1 << _dcUpper[c.DcTableId]) >> 1;
+        c.DcContext = m < lower ? 0 : m > upper ? 12 + sign * 4 : 4 + sign * 4;
+
+        var v = m;
+        s += 14;
+        while ((m >>= 1) != 0)
+        {
+            if (reader.Decode(ref stats[s]) != 0)
+            {
+                v |= m;
+            }
+        }
+
+        v++;
+        if (sign != 0)
+        {
+            v = -v;
+        }
+
+        c.DcPredictor = (short)(c.DcPredictor + v);
+        return c.DcPredictor;
+    }
+
+    /// <summary>AC coefficients Ss..Se (F.2.4.2 and G.2.2 for first progressive scans).</summary>
+    private void ArithmeticAc(ref JpegArithmeticReader reader, JpegComponent c, Span<short> block, int ss, int se, int al)
+    {
+        var stats = _acStats[c.AcTableId];
+        var kx = _acKx[c.AcTableId];
+        for (var k = ss; k <= se; k++)
+        {
+            var s = 3 * (k - 1);
+            if (reader.Decode(ref stats[s]) != 0)
+            {
+                break; // end of block
+            }
+
+            while (reader.Decode(ref stats[s + 1]) == 0)
+            {
+                s += 3;
+                if (++k > se)
+                {
+                    throw new InvalidImageContentException("Corrupt arithmetic-coded JPEG data.");
+                }
+            }
+
+            var sign = reader.Decode(ref _fixedBin);
+            s += 2;
+            var m = reader.Decode(ref stats[s]);
+            if (m != 0 && reader.Decode(ref stats[s]) != 0)
+            {
+                m <<= 1;
+                s = k <= kx ? 189 : 217;
+                while (reader.Decode(ref stats[s]) != 0)
+                {
+                    if ((m <<= 1) == 0x8000)
+                    {
+                        throw new InvalidImageContentException("Corrupt arithmetic-coded JPEG data.");
+                    }
+
+                    s++;
+                }
+            }
+
+            var v = m;
+            s += 14;
+            while ((m >>= 1) != 0)
+            {
+                if (reader.Decode(ref stats[s]) != 0)
+                {
+                    v |= m;
+                }
+            }
+
+            v++;
+            if (sign != 0)
+            {
+                v = -v;
+            }
+
+            block[JpegConstants.NaturalOrder[k]] = (short)(v * (1 << al));
+        }
+    }
+
+    /// <summary>Successive-approximation refinement of AC coefficients (G.2.3).</summary>
+    private void ArithmeticAcRefine(ref JpegArithmeticReader reader, JpegComponent c, Span<short> block, int ss, int se, int al)
+    {
+        var stats = _acStats[c.AcTableId];
+        var p1 = 1 << al;
+        var m1 = -1 << al;
+
+        // The end of block of the previous stage.
+        var kex = se;
+        while (kex > 0 && block[JpegConstants.NaturalOrder[kex]] == 0)
+        {
+            kex--;
+        }
+
+        for (var k = ss; k <= se; k++)
+        {
+            var s = 3 * (k - 1);
+            if (k > kex && reader.Decode(ref stats[s]) != 0)
+            {
+                break;
+            }
+
+            while (true)
+            {
+                ref var coefficient = ref block[JpegConstants.NaturalOrder[k]];
+                if (coefficient != 0)
+                {
+                    if (reader.Decode(ref stats[s + 2]) != 0)
+                    {
+                        coefficient += (short)(coefficient < 0 ? m1 : p1);
+                    }
+
+                    break;
+                }
+
+                if (reader.Decode(ref stats[s + 1]) != 0)
+                {
+                    coefficient = (short)(reader.Decode(ref _fixedBin) != 0 ? m1 : p1);
+                    break;
+                }
+
+                s += 3;
+                if (++k > se)
+                {
+                    throw new InvalidImageContentException("Corrupt arithmetic-coded JPEG data.");
+                }
+            }
+        }
+    }
+
     // ---------------- output ----------------
 
     private Image Output()
@@ -787,7 +1110,9 @@ internal sealed class JpegComponent
     public int PlaneStride;
     public short[] Coefficients = [];
     public HuffmanDecodeTable? DcTable, AcTable;
+    public int DcTableId, AcTableId;
     public int DcPredictor;
+    public int DcContext;
 }
 
 /// <summary>How the components map to colour.</summary>

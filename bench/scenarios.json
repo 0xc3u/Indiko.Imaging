@@ -16,6 +16,8 @@
     { "id": "decode/jpeg-444",             "kind": "decode", "input": "photo-12mp-444.jpg" },
     { "id": "decode/jpeg-progressive",     "kind": "decode", "input": "photo-12mp-progressive.jpg" },
     { "id": "decode/jpeg-cmyk",            "kind": "decode", "input": "photo-3mp-cmyk.jpg" },
+    { "id": "decode/jpeg-arithmetic",      "kind": "decode", "input": "photo-3mp-arith.jpg" },
+    { "id": "decode/jpeg-arithmetic-progressive", "kind": "decode", "input": "photo-3mp-arith-progressive.jpg" },
     { "id": "decode/webp-lossy",           "kind": "decode", "input": "photo-12mp-lossy.webp" },
     { "id": "decode/webp-lossless",        "kind": "decode", "input": "photo-12mp-lossless.webp" },
     { "id": "decode/webp-animated",        "kind": "decode", "input": "anim-vga-20f.webp" },

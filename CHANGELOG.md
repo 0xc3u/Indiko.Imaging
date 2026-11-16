@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows
   - zlib compression in parallel segments joined by sync flushes.
   - Palettes, smallest bit depth for the palette size, metadata chunks.
 - **JPEG decoder.**
+  - Arithmetic coding, sequential and progressive (QM coder, T.81 Annex D; table D.3 verified
+    entry by entry against the specification).
   - Baseline, extended and progressive Huffman.
   - AVX inverse DCT; fancy chroma upsampling; JFIF colour conversion; CMYK and YCCK.
   - Decode-to-size through reduced inverse transforms.
@@ -32,6 +34,8 @@ All notable changes to this project are documented here. The format follows
   - Linear light; premultiplied alpha.
   - Parallel separable passes.
 - **Quantisation:** Wu colour quantiser, Floyd–Steinberg dithering.
+- **Corpus:** two arithmetic-coded JPEGs, with scenarios `decode/jpeg-arithmetic` and
+  `decode/jpeg-arithmetic-progressive`.
 - **Verification:**
   - the corpus tool writes reference decodes of every corpus file;
   - `crosscheck` reads this library's encoder output with an established decoder.

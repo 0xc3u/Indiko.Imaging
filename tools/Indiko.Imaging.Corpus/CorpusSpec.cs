@@ -78,6 +78,17 @@ internal static class CorpusSpec
             img.ColorSpace = ColorSpace.CMYK;
             Jpeg(img, 90, "1x1").Write(path, MagickFormat.Jpeg);
         }),
+        Rgb("photo-3mp-arith.jpg", Mp3, Photo3, "3 MP photograph, arithmetic-coded sequential JPEG, quality 90, 4:2:0", (img, path) =>
+        {
+            Jpeg(img, 90, "4:2:0").Settings.SetDefine(MagickFormat.Jpeg, "arithmetic-coding", "true");
+            img.Write(path, MagickFormat.Jpeg);
+        }),
+        Rgb("photo-3mp-arith-progressive.jpg", Mp3, Photo3, "3 MP photograph, arithmetic-coded progressive JPEG, quality 90, 4:2:0", (img, path) =>
+        {
+            Jpeg(img, 90, "4:2:0").Settings.SetDefine(MagickFormat.Jpeg, "arithmetic-coding", "true");
+            img.Settings.Interlace = Interlace.Jpeg;
+            img.Write(path, MagickFormat.Jpeg);
+        }),
         Rgb("photo-3mp.gif", Mp3, Photo3, "3 MP photograph quantised to 256 colours with Floyd-Steinberg, GIF", (img, path) =>
         {
             img.Quantize(new QuantizeSettings { Colors = 256, DitherMethod = DitherMethod.FloydSteinberg });

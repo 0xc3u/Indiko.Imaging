@@ -92,6 +92,22 @@
       "description": "3 MP photograph converted to CMYK, baseline JPEG, quality 90"
     },
     {
+      "name": "photo-3mp-arith.jpg",
+      "sha256": "9228afbf34c1ea81c493e7a9d47e24fd40230f3daaedcdef38b6ad14b6681fe2",
+      "bytes": 646021,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, arithmetic-coded sequential JPEG, quality 90, 4:2:0"
+    },
+    {
+      "name": "photo-3mp-arith-progressive.jpg",
+      "sha256": "41cddba282167824b8ca52515cd32f8006843b0f076e1ad58b86f750fe4b472c",
+      "bytes": 638369,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, arithmetic-coded progressive JPEG, quality 90, 4:2:0"
+    },
+    {
       "name": "photo-3mp.gif",
       "sha256": "dd41da299fbd57e96f43a9b8520a3a62ff9b4f3c78ad66c180e16749b665fdbf",
       "bytes": 1435647,
