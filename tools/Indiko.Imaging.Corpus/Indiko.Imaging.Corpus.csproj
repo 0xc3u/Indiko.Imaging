@@ -16,6 +16,7 @@
   <ItemGroup>
     <PackageReference Include="Magick.NET-Q16-AnyCPU" />
     <ProjectReference Include="..\..\bench\Indiko.Imaging.Benchmarks.Catalog\Indiko.Imaging.Benchmarks.Catalog.csproj" />
+    <ProjectReference Include="..\..\src\Indiko.Imaging\Indiko.Imaging.csproj" />
   </ItemGroup>
 
 </Project>

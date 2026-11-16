@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M2: PNG, JPEG, resize — in progress)
+- **PNG and APNG decoder.**
+  - All colour types and bit depths, tRNS, Adam7.
+  - APNG frames composed with blend and dispose operations.
+  - Vectorised unfiltering.
+  - Inflation pipelined against reconstruction.
+- **PNG and APNG encoder.**
+  - Adaptive filtering in parallel.
+  - zlib compression in parallel segments joined by sync flushes.
+  - Palettes, smallest bit depth for the palette size, metadata chunks.
+- **JPEG decoder.**
+  - Baseline, extended and progressive Huffman.
+  - AVX inverse DCT; fancy chroma upsampling; JFIF colour conversion; CMYK and YCCK.
+  - Decode-to-size through reduced inverse transforms.
+  - EXIF, ICC (multi-segment), XMP, IPTC.
+- **JPEG encoder.**
+  - Quality 1–100; subsampling 4:4:4, 4:2:2, 4:2:0, 4:1:1, 4:1:0.
+  - Optimal Huffman tables (T.81 Annex K.2).
+  - Parallel entropy coding over restart intervals.
+  - Progressive (spectral selection).
+  - YCbCr, grey, RGB, CMYK and YCCK.
+- **Resize.**
+  - 15 filters; fit modes Stretch, Crop, Pad, BoxPad, Max, Min and Manual.
+  - Linear light; premultiplied alpha.
+  - Parallel separable passes.
+- **Quantisation:** Wu colour quantiser, Floyd–Steinberg dithering.
+- **Verification:**
+  - the corpus tool writes reference decodes of every corpus file;
+  - `crosscheck` reads this library's encoder output with an established decoder.
+
+
 ### Added (M1: core)
 - Pixel model:
   - `PixelFormat`: five colour models × four component types (u8, u16, f16, f32), straight or

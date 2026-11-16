@@ -40,6 +40,17 @@ public sealed class ProcessingBuilder
     /// <summary>Convert to another storage.</summary>
     public ProcessingBuilder ConvertTo(PixelFormat format) => Add(new ConvertStep(format));
 
+    /// <summary>Resize to exactly <paramref name="width"/> × <paramref name="height"/> (one may be 0 to keep the aspect ratio).</summary>
+    public ProcessingBuilder Resize(int width, int height, Resampler? filter = null) =>
+        Resize(new ResizeOptions { Size = new Size(width, height), Filter = filter ?? Resampler.Bicubic });
+
+    /// <summary>Resize as <paramref name="options"/> describe.</summary>
+    public ProcessingBuilder Resize(ResizeOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return Add(new ResizeStep(options));
+    }
+
     /// <summary>A custom per-channel curve on encoded colour values 0..1.</summary>
     public ProcessingBuilder Curve(string name, Func<float, float> function) => Add(new CurveStep(name, function));
 

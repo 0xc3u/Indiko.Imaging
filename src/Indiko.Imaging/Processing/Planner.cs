@@ -29,6 +29,7 @@ internal static class Planner
             passes.Add(step switch
             {
                 ConvertStep convert => new ConvertPass(convert.Format),
+                ResizeStep resize => new ResizePass(resize.Options),
                 _ => throw new NotSupportedException($"No pass runs {step.GetType().Name}."),
             });
         }

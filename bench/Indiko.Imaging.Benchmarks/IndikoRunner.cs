@@ -21,10 +21,10 @@ public sealed class IndikoRunner : ScenarioRunner
     {
         // Every format identifies; the catalog's identify scenarios need nothing more.
         ScenarioKind.Identify => true,
-        ScenarioKind.Decode or ScenarioKind.DecodeToSize => CanDecode(scenario.Input) && scenario.Kind == ScenarioKind.Decode,
-        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") == "ppm",
+        ScenarioKind.Decode or ScenarioKind.DecodeToSize => CanDecode(scenario.Input),
+        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg",
         ScenarioKind.Convert => CanDecode(scenario.Input),
-        ScenarioKind.Process => CanDecode(scenario.Input) && scenario.Arg("op") is "invert" or "chain" or "brightness" or "contrast" or "grayscale",
+        ScenarioKind.Process => CanDecode(scenario.Input) && scenario.Arg("op") is "invert" or "chain" or "brightness" or "contrast" or "grayscale" or "resize",
         _ => false,
     };
 
@@ -45,10 +45,17 @@ public sealed class IndikoRunner : ScenarioRunner
                 _run = () => Image.Load(bytes);
                 break;
 
+            case ScenarioKind.DecodeToSize:
+            {
+                var options = new LoadOptions { TargetSize = new Size(scenario.IntArg("width"), scenario.IntArg("height")) };
+                _run = () => Image.Load(bytes, options);
+                break;
+            }
+
             case ScenarioKind.Encode:
             {
                 _source = Image.Load(bytes);
-                var encoder = new NetpbmEncoder();
+                var encoder = Encoder(scenario);
                 var image = _source;
                 _reusesOutput = true;
                 _run = () =>
@@ -82,6 +89,30 @@ public sealed class IndikoRunner : ScenarioRunner
                 throw new NotSupportedException(scenario.Id);
         }
     }
+
+    private static ImageEncoder Encoder(Scenario scenario) => scenario.Arg("format") switch
+    {
+        "ppm" => new NetpbmEncoder(),
+        "png" when scenario.OptionalArg("colors") is { } colors => new Formats.Png.PngEncoder
+        {
+            ColorType = Formats.Png.PngColorType.Palette,
+            Quantizer = new Processing.Quantization.WuQuantizer
+            {
+                MaxColors = int.Parse(colors, System.Globalization.CultureInfo.InvariantCulture),
+                Dithering = scenario.OptionalArg("dither") == "floyd-steinberg"
+                    ? Processing.Quantization.Dithering.FloydSteinberg
+                    : Processing.Quantization.Dithering.None,
+            },
+        },
+        "png" => new Formats.Png.PngEncoder(),
+        "jpeg" => new Formats.Jpeg.JpegEncoder
+        {
+            Quality = scenario.IntArg("quality"),
+            Subsampling = scenario.Arg("subsampling") == "444" ? Formats.Jpeg.JpegSubsampling.Ratio444 : Formats.Jpeg.JpegSubsampling.Ratio420,
+            Progressive = scenario.BoolArg("progressive"),
+        },
+        var f => throw new NotSupportedException(f),
+    };
 
     private void SetupConvert(Scenario scenario, byte[] bytes)
     {
@@ -131,6 +162,18 @@ public sealed class IndikoRunner : ScenarioRunner
         "contrast" => p => p.Contrast(scenario.FloatArg("amount")),
         "grayscale" => p => p.Grayscale(),
         "chain" => p => p.Brightness(1.2f).Contrast(1.2f).Grayscale(),
+        "resize" => p => p.Resize(new ResizeOptions
+        {
+            Size = new Size(scenario.IntArg("width"), scenario.IntArg("height")),
+            Filter = scenario.Arg("filter") switch
+            {
+                "lanczos3" => Resampler.Lanczos3,
+                "bicubic" => Resampler.Bicubic,
+                "nearest" => Resampler.NearestNeighbor,
+                var f => throw new NotSupportedException(f),
+            },
+            Linear = scenario.BoolArg("linear"),
+        }),
         var op => throw new NotSupportedException(op),
     };
 

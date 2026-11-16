@@ -5,7 +5,11 @@ using Indiko.Imaging.Corpus;
 
 // generate  (default)  write the corpus, then compare it with the manifest; exit 1 on any difference
 // pin                  write the corpus and rewrite the manifest from it
+// crosscheck           encode with this library, decode with the established decoder, compare
+// reference            decode the existing corpus with the established decoder into bench/corpus/reference.json
 // --only name[,name]   restrict to some files (generate only)
+//
+// generate and pin also write the references when they succeed.
 
 var pin = args.Contains("pin");
 var only = args.SkipWhile(a => a != "--only").Skip(1).FirstOrDefault()?.Split(',').ToHashSet(StringComparer.Ordinal);
@@ -14,6 +18,17 @@ var bench = BenchEnvironment.Root;
 var folder = Path.Combine(bench, "corpus");
 var manifestPath = Path.Combine(bench, "corpus.manifest.json");
 Directory.CreateDirectory(folder);
+
+if (args.Contains("crosscheck"))
+{
+    return CrossCheck.Run(folder);
+}
+
+if (args.Contains("reference"))
+{
+    References.Build(folder, CorpusManifest.Load(manifestPath).Files).Save(folder);
+    return 0;
+}
 
 var files = new List<CorpusFile>();
 var failed = false;
@@ -55,6 +70,7 @@ if (pin)
 
     fresh.Save(manifestPath);
     Console.WriteLine($"Pinned {files.Count} files in {manifestPath}");
+    References.Build(folder, files).Save(folder);
     return 0;
 }
 
@@ -83,4 +99,9 @@ if (failed || differences.Length > 0)
 }
 
 Console.WriteLine($"Corpus reproduces the manifest: {files.Count} files.");
+if (only is null)
+{
+    References.Build(folder, files).Save(folder);
+}
+
 return 0;

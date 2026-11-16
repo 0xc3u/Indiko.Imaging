@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using Indiko.Imaging.Formats.Png;
 
 namespace Indiko.Imaging.Formats;
 
@@ -18,12 +19,21 @@ internal sealed class PngFormat : ImageFormat
 
     public override bool CanIdentify => true;
 
+    public override bool CanDecode => true;
+
+    public override bool CanEncode => true;
+
+    public override ImageEncoder CreateEncoder() => new PngEncoder();
+
+    internal override Image Decode(ImageSource source, LoadOptions options) =>
+        Png.PngDecoder.Decode(source.GetAllMemory(), options, this);
+
     public override bool IsMatch(ReadOnlySpan<byte> header) => header.StartsWith(Signature);
 
     internal override ImageInfo Identify(ImageSource source, LoadOptions options)
     {
         var reader = new SourceReader(source, 8);
-        if (reader.ReadU32BE() != 13 || reader.ReadU32BE() != Chunk("IHDR"))
+        if (reader.ReadU32BE() != 13 || reader.ReadU32BE() != PngChunk.Ihdr)
         {
             throw new InvalidImageContentException("A PNG must start with a 13-byte IHDR chunk.");
         }
@@ -51,17 +61,17 @@ internal sealed class PngFormat : ImageFormat
                 throw new InvalidImageContentException("A PNG chunk length exceeds 2^31 - 1.");
             }
 
-            if (type == Chunk("IDAT") || type == Chunk("IEND"))
+            if (type == PngChunk.Idat || type == PngChunk.Iend)
             {
                 break;
             }
 
             var next = reader.Position + length + 4;
-            if (type == Chunk("tRNS"))
+            if (type == PngChunk.Trns)
             {
                 transparency = true;
             }
-            else if (type == Chunk("acTL") && length >= 8)
+            else if (type == PngChunk.Actl && length >= 8)
             {
                 frames = (int)Math.Max(1, Math.Min(int.MaxValue, reader.ReadU32BE()));
             }
@@ -101,36 +111,45 @@ internal sealed class PngFormat : ImageFormat
 
     private static void ReadMetadata(SourceReader reader, uint type, int length, ImageMetadata metadata, LoadOptions options)
     {
-        if (length > options.MaxAncillaryBytes)
+        if (length > options.MaxAncillaryBytes || type is not (PngChunk.Phys or PngChunk.Exif or PngChunk.Iccp or PngChunk.Itxt))
+        {
+            return;
+        }
+
+        ReadMetadataChunk(type, reader.ReadBytes(length, options.MaxAncillaryBytes), metadata, options);
+    }
+
+    /// <summary>Read one ancillary chunk into the metadata. Damage is skipped unless integrity is strict.</summary>
+    internal static void ReadMetadataChunk(uint type, ReadOnlySpan<byte> data, ImageMetadata metadata, LoadOptions options)
+    {
+        if (data.Length > options.MaxAncillaryBytes)
         {
             return;
         }
 
         try
         {
-            if (type == Chunk("pHYs") && length == 9)
+            switch (type)
             {
-                var x = reader.ReadU32BE();
-                var y = reader.ReadU32BE();
-                metadata.Resolution = new Resolution(x, y, reader.ReadByte() == 1 ? ResolutionUnit.PerMeter : ResolutionUnit.AspectRatio);
-            }
-            else if (type == Chunk("eXIf"))
-            {
-                metadata.Exif = reader.ReadBytes(length, options.MaxAncillaryBytes);
-            }
-            else if (type == Chunk("iCCP"))
-            {
-                var data = reader.ReadBytes(length, options.MaxAncillaryBytes);
-                var name = data.AsSpan().IndexOf((byte)0);
-                if (name > 0 && name + 2 <= data.Length)
-                {
-                    metadata.Icc = Inflate(data.AsSpan(name + 2), options.MaxAncillaryBytes);
-                }
-            }
-            else if (type == Chunk("iTXt"))
-            {
-                var data = reader.ReadBytes(length, options.MaxAncillaryBytes);
-                ReadXmp(data, metadata, options);
+                case PngChunk.Phys when data.Length == 9:
+                    var x = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(data);
+                    var y = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(data[4..]);
+                    metadata.Resolution = new Resolution(x, y, data[8] == 1 ? ResolutionUnit.PerMeter : ResolutionUnit.AspectRatio);
+                    break;
+                case PngChunk.Exif:
+                    metadata.Exif = data.ToArray();
+                    break;
+                case PngChunk.Iccp:
+                    var name = data.IndexOf((byte)0);
+                    if (name > 0 && name + 2 <= data.Length)
+                    {
+                        metadata.Icc = Inflate(data[(name + 2)..], options.MaxAncillaryBytes);
+                    }
+
+                    break;
+                case PngChunk.Itxt:
+                    ReadXmp(data.ToArray(), metadata, options);
+                    break;
             }
         }
         catch (InvalidDataException) when (options.Integrity != DecodeIntegrity.Strict)
@@ -186,9 +205,6 @@ internal sealed class PngFormat : ImageFormat
 
         return output.ToArray();
     }
-
-    private static uint Chunk(string name) =>
-        ((uint)name[0] << 24) | ((uint)name[1] << 16) | ((uint)name[2] << 8) | name[3];
 
     internal static string ChunkName(uint type) => Encoding.ASCII.GetString([(byte)(type >> 24), (byte)(type >> 16), (byte)(type >> 8), (byte)type]);
 }

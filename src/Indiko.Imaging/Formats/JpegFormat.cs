@@ -13,6 +13,15 @@ internal sealed class JpegFormat : ImageFormat
 
     public override bool CanIdentify => true;
 
+    public override bool CanDecode => true;
+
+    public override bool CanEncode => true;
+
+    public override ImageEncoder CreateEncoder() => new Jpeg.JpegEncoder();
+
+    internal override Image Decode(ImageSource source, LoadOptions options) =>
+        Jpeg.JpegDecoder.Decode(source.GetAllMemory(), options);
+
     public override bool IsMatch(ReadOnlySpan<byte> header) =>
         header.Length >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF;
 

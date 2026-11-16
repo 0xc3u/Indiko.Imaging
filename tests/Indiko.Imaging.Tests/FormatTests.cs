@@ -54,8 +54,9 @@ public sealed class FormatTests
     [Fact]
     public void AnUnimplementedDecoderSaysSoInsteadOfFailingOtherwise()
     {
-        var png = Convert.FromHexString("89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C489");
-        Assert.Throws<ImageFormatNotSupportedException>(() => Image.Load(png));
+        // QOI has a detector and identify, and no decoder until M4.
+        var qoi = Convert.FromHexString("716F69660000000100000001030000000000000000000001");
+        Assert.Throws<ImageFormatNotSupportedException>(() => Image.Load(qoi));
     }
 
     [Fact]
