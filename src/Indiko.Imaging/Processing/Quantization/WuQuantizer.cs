@@ -9,7 +9,8 @@ namespace Indiko.Imaging.Processing.Quantization;
 /// largest variance where the split reduces variance most, on a 32-level histogram per channel.
 /// </summary>
 /// <remarks>
-/// Fully transparent pixels get one palette entry of their own. Partial alpha is carried as a
+/// Fully transparent pixels get one palette entry of their own, whatever
+/// <see cref="ColorQuantizer.Transparency"/> says. Partial alpha is carried as a
 /// fourth moment: each box's palette entry has the mean alpha of its pixels.
 /// </remarks>
 public sealed class WuQuantizer : ColorQuantizer
@@ -23,7 +24,7 @@ public sealed class WuQuantizer : ColorQuantizer
         ArgumentNullException.ThrowIfNull(pixels);
         ArgumentNullException.ThrowIfNull(configuration);
         var maxColors = Math.Clamp(MaxColors, 2, 256);
-        var moments = Histogram(pixels, configuration, out var transparent);
+        var moments = Histogram(pixels, configuration, Sampling.StepFor(pixels.Width, pixels.Height), out var transparent);
         moments.Accumulate();
 
         var opaqueColors = transparent > 0 ? maxColors - 1 : maxColors;
@@ -57,21 +58,31 @@ public sealed class WuQuantizer : ColorQuantizer
         return [.. palette];
     }
 
-    private static Moments Histogram(PixelBuffer pixels, ImagingConfiguration configuration, out long transparent)
+    private static Moments Histogram(PixelBuffer pixels, ImagingConfiguration configuration, int step, out long transparent)
     {
         var total = new Moments();
         var transparentTotal = 0L;
         var gate = new object();
         var width = pixels.Width;
-        new PassContext(configuration).ForBands(pixels.Height, (long)width * 4, (from, to) =>
+        var rows = (pixels.Height + step - 1) / step;
+
+        // One band per thread: each band fills a histogram of its own (1.7 MB), so many small
+        // bands would cost more in clearing and merging histograms than they gain in balance.
+        // The sums are integers (the squares exactly representable), so the order is immaterial.
+        var threads = Math.Max(1, configuration.MaxDegreeOfParallelism);
+        var bands = (long)rows * width / step < 256 * 1024 ? 1 : Math.Min(threads, Math.Max(1, rows / 8));
+        var perBand = (rows + bands - 1) / bands;
+        Parallel.For(0, bands, new ParallelOptions { MaxDegreeOfParallelism = threads }, band =>
         {
+            var from = band * perBand;
+            var to = Math.Min(rows, from + perBand);
             var local = new Moments();
             var localTransparent = 0L;
             var row = new byte[width * 4];
             for (var y = from; y < to; y++)
             {
-                PixelConverter.Convert(pixels.Format, pixels.GetRow(y), PixelFormat.Rgba8, row, width);
-                for (var x = 0; x < row.Length; x += 4)
+                PixelConverter.Convert(pixels.Format, pixels.GetRow(y * step), PixelFormat.Rgba8, row, width);
+                for (var x = 0; x < row.Length; x += 4 * step)
                 {
                     int a = row[x + 3];
                     if (a == 0)

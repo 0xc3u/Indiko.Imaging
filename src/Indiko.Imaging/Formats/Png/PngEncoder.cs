@@ -170,7 +170,7 @@ public sealed class PngEncoder : ImageEncoder
             }
 
             var frameIndexed = f == 0 ? indexed : indexed is null ? null
-                : PaletteMapper.Map(frame.Pixels, [.. indexed.Palette], Quantizer.Dithering, Quantizer.DitherStrength, image.Configuration);
+                : Quantizer.Map(frame.Pixels, indexed.Palette, image.Configuration);
             var raw = Filtered(image, frame, colorType, depth, frameIndexed);
             var compressed = ParallelZlib.Compress(raw, CompressionLevel, image.Configuration.MaxDegreeOfParallelism);
             WriteData(output, compressed, f == 0 ? null : (uint?)sequence);
