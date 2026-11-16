@@ -240,7 +240,9 @@ internal sealed class PointPass : Pass
             Lut8 = new byte[256];
             for (var v = 0; v < 256; v++)
             {
-                Lut8[v] = (byte)(Evaluate(v / 255f) * 255f + 0.5f);
+                // The same input value the float path sees (8-bit to float multiplies by 1/255), so
+                // the byte and float paths round identically at half-way points.
+                Lut8[v] = (byte)(Evaluate(v * (1f / 255f)) * 255f + 0.5f);
             }
 
             _lut = new float[FloatLutSegments + 2];

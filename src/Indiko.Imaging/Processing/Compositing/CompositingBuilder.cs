@@ -15,6 +15,7 @@ public sealed partial class ProcessingBuilder
     /// <param name="composition">How coverage combines.</param>
     /// <param name="opacity">Multiplies the overlay's alpha, 0..1.</param>
     /// <param name="repeat">
+    /// <param name="linear">Blend and composite in linear light (see <see cref="DrawImageStep.Linear"/>).</param>
     /// Tile the overlay over the whole image, one tile's top-left corner at <paramref name="location"/>.
     /// </param>
     public ProcessingBuilder DrawImage(
@@ -23,10 +24,11 @@ public sealed partial class ProcessingBuilder
         BlendMode blendMode = BlendMode.Normal,
         AlphaComposition composition = AlphaComposition.SourceOver,
         float opacity = 1,
-        bool repeat = false)
+        bool repeat = false,
+        bool linear = false)
     {
         ArgumentNullException.ThrowIfNull(overlay);
-        return Add(new DrawImageStep(overlay, location, null, blendMode, composition, opacity, repeat, Resampler.Bicubic));
+        return Add(new DrawImageStep(overlay, location, null, blendMode, composition, opacity, repeat, Resampler.Bicubic, linear));
     }
 
     /// <summary>
@@ -41,6 +43,7 @@ public sealed partial class ProcessingBuilder
     /// <param name="opacity">Multiplies the overlay's alpha, 0..1.</param>
     /// <param name="repeat">Tile instead of resampling.</param>
     /// <param name="resampler">The filter for resampling; bicubic when null.</param>
+    /// <param name="linear">Blend and composite in linear light (see <see cref="DrawImageStep.Linear"/>).</param>
     public ProcessingBuilder DrawImage(
         Image overlay,
         Rectangle target,
@@ -48,12 +51,13 @@ public sealed partial class ProcessingBuilder
         AlphaComposition composition = AlphaComposition.SourceOver,
         float opacity = 1,
         bool repeat = false,
-        Resampler? resampler = null)
+        Resampler? resampler = null,
+        bool linear = false)
     {
         ArgumentNullException.ThrowIfNull(overlay);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(target.Width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(target.Height);
-        return Add(new DrawImageStep(overlay, new Point(target.X, target.Y), target, blendMode, composition, opacity, repeat, resampler ?? Resampler.Bicubic));
+        return Add(new DrawImageStep(overlay, new Point(target.X, target.Y), target, blendMode, composition, opacity, repeat, resampler ?? Resampler.Bicubic, linear));
     }
 }
 
@@ -66,13 +70,14 @@ public sealed partial class ProcessingBuilder
 /// rectangle, or with tiling the tiled area), clipped to the image. Outside that area the image is
 /// unchanged, even for operators such as <see cref="AlphaComposition.Clear"/> or
 /// <see cref="AlphaComposition.SourceIn"/> that would otherwise affect a backdrop the source does
-/// not cover. Colour is combined on encoded values with straight alpha; a destination without an
-/// alpha channel is an opaque backdrop and keeps only the resulting colour.
+/// not cover. Colour is combined with straight alpha, on encoded values or, with
+/// <see cref="Linear"/>, in linear light; a destination without an alpha channel is an opaque
+/// backdrop and keeps only the resulting colour.
 /// </remarks>
 public sealed class DrawImageStep : PassStep
 {
     /// <summary>A draw.</summary>
-    public DrawImageStep(Image overlay, Point location, Rectangle? target, BlendMode blendMode, AlphaComposition composition, float opacity, bool repeat, Resampler resampler)
+    public DrawImageStep(Image overlay, Point location, Rectangle? target, BlendMode blendMode, AlphaComposition composition, float opacity, bool repeat, Resampler resampler, bool linear = false)
     {
         ArgumentNullException.ThrowIfNull(overlay);
         ArgumentNullException.ThrowIfNull(resampler);
@@ -99,6 +104,7 @@ public sealed class DrawImageStep : PassStep
         Opacity = Math.Clamp(opacity, 0, 1);
         Repeat = repeat;
         Resampler = resampler;
+        Linear = linear;
     }
 
     /// <summary>The image drawn; its first frame.</summary>
@@ -125,8 +131,16 @@ public sealed class DrawImageStep : PassStep
     /// <summary>The filter for resampling to the target rectangle.</summary>
     public Resampler Resampler { get; }
 
+    /// <summary>
+    /// Whether colour is blended and composited in linear light: both images' colour channels go
+    /// through the sRGB transfer function before the formulas and back after. Averages light
+    /// correctly (a half-transparent white over black is half the light, not half the code value),
+    /// at the cost of the integer fast path. Alpha is never transformed.
+    /// </summary>
+    public bool Linear { get; }
+
     /// <inheritdoc/>
-    public override string ToString() => $"DrawImage({Location}, {BlendMode}, {Composition}, {Opacity})";
+    public override string ToString() => $"DrawImage({Location}, {BlendMode}, {Composition}, {Opacity}{(Linear ? ", linear" : "")})";
 
     internal override Pass Build() => new DrawImagePass(this);
 }

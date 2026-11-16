@@ -90,37 +90,46 @@ public sealed partial class ProcessingBuilder
     public ProcessingBuilder ColorMatrix(ColorMatrix matrix) => Add(new MatrixStep("ColorMatrix", matrix));
 
     /// <summary>Invert colour. <paramref name="amount"/> 1 inverts fully, 0 leaves the image unchanged.</summary>
-    public ProcessingBuilder Invert(float amount = 1)
+    /// <param name="amount">1 inverts fully, 0 leaves the image unchanged.</param>
+    /// <param name="area">Where to apply it; everywhere when null.</param>
+    public ProcessingBuilder Invert(float amount = 1, Rectangle? area = null)
     {
         var a = Clamp01(amount);
-        return Curve($"Invert({a})", v => a * (1 - v) + (1 - a) * v);
+        return Point(new CurveStep($"Invert({a})", v => a * (1 - v) + (1 - a) * v), area);
     }
 
     /// <summary>Multiply colour by <paramref name="amount"/>: 1 unchanged, 0 black, above 1 brighter.</summary>
-    public ProcessingBuilder Brightness(float amount)
+    /// <param name="amount">The factor.</param>
+    /// <param name="area">Where to apply it; everywhere when null.</param>
+    public ProcessingBuilder Brightness(float amount, Rectangle? area = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
-        return Curve($"Brightness({amount})", v => v * amount);
+        return Point(new CurveStep($"Brightness({amount})", v => v * amount), area);
     }
 
     /// <summary>Scale colour about mid-grey by <paramref name="amount"/>: 1 unchanged, 0 flat grey.</summary>
-    public ProcessingBuilder Contrast(float amount)
+    /// <param name="amount">The factor.</param>
+    /// <param name="area">Where to apply it; everywhere when null.</param>
+    public ProcessingBuilder Contrast(float amount, Rectangle? area = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(amount);
-        return Curve($"Contrast({amount})", v => (v - 0.5f) * amount + 0.5f);
+        return Point(new CurveStep($"Contrast({amount})", v => (v - 0.5f) * amount + 0.5f), area);
     }
 
     /// <summary>Desaturate to grey by the given luma weights. <paramref name="amount"/> 1 is fully grey.</summary>
-    public ProcessingBuilder Grayscale(LumaWeights weights = LumaWeights.Bt709, float amount = 1)
+    /// <param name="weights">The luma weights.</param>
+    /// <param name="amount">1 is fully grey, 0 leaves the image unchanged.</param>
+    /// <param name="area">Where to apply it; everywhere when null.</param>
+    public ProcessingBuilder Grayscale(LumaWeights weights = LumaWeights.Bt709, float amount = 1, Rectangle? area = null)
     {
         var (r, g, b) = weights == LumaWeights.Bt709 ? (0.2126f, 0.7152f, 0.0722f) : (0.299f, 0.587f, 0.114f);
         var k = 1 - Clamp01(amount);
-        return Add(new MatrixStep($"Grayscale({weights}, {amount})", new ColorMatrix(
+        return Point(new MatrixStep($"Grayscale({weights}, {amount})", new ColorMatrix(
             r + (1 - r) * k, g - g * k, b - b * k, 0,
             r - r * k, g + (1 - g) * k, b - b * k, 0,
             r - r * k, g - g * k, b + (1 - b) * k, 0,
             0, 0, 0, 1,
-            0, 0, 0, 0)));
+            0, 0, 0, 0)), area);
     }
 
     private static float Clamp01(float v) => v < 0 ? 0 : v > 1 ? 1 : v;

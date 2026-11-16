@@ -60,7 +60,11 @@ internal sealed class DrawImagePass(DrawImageStep step) : Pass
         }
 
         var destination = mayModify ? source : context.Allocate(source.Width, source.Height, source.Format);
-        var integer = IntegerPath(source.Format, overlay.Format, step.BlendMode, step.Composition);
+        var integer = !step.Linear && IntegerPath(source.Format, overlay.Format, step.BlendMode, step.Composition);
+        var overlayLight = new LightTransfer(overlay.Format, step.Linear);
+        var destinationLight = new LightTransfer(source.Format, step.Linear);
+        var overlayBytes8 = overlay.Format.Component == ComponentType.U8 && !overlay.Format.Premultiplied;
+        var destinationBytes8 = source.Format.Component == ComponentType.U8 && !source.Format.Premultiplied;
         var opacity = step.Opacity;
         var ow = overlay.Width;
         var oh = overlay.Height;
@@ -98,6 +102,8 @@ internal sealed class DrawImagePass(DrawImageStep step) : Pass
                     backdropFloats ??= new float[span * 4];
                     FloatRows.Read(overlay, oy, overlayFloats, premultiplied: false);
                     FloatRows.Read(destination, y, x0, span, backdropFloats, premultiplied: false);
+                    overlayLight.ToWorking(overlayFloats, overlayBytes8);
+                    destinationLight.ToWorking(backdropFloats.AsSpan(0, span * 4), destinationBytes8);
                     for (var x = x0; x < x1; x++)
                     {
                         var ox = Mod(x - origin.X, ow);
@@ -112,6 +118,7 @@ internal sealed class DrawImagePass(DrawImageStep step) : Pass
                         Blending.Composite(backdropFloats.AsSpan((x - x0) * 4, 4), withOpacity, step.BlendMode, step.Composition);
                     }
 
+                    destinationLight.FromWorking(backdropFloats.AsSpan(0, span * 4));
                     FloatRows.Write(destination, y, x0, span, backdropFloats, premultiplied: false);
                 }
             }

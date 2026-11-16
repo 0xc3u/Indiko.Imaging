@@ -81,7 +81,15 @@ third-party content.
 The generator uses only arithmetic that IEEE 754 defines exactly, so the same seed gives the same
 pixels on every machine. Regenerating is verified to reproduce the manifest byte for byte.
 
-## Machines
+## Machines and sessions
+
+**Same session.** The same machine is not enough: on 16 November 2026 the M2 code measured
+25.9 ms for `decode/jpeg-420` in the morning and 36.6 ms in the afternoon, with no code change
+and an idle machine (power plan, temperature or background activity). A gate that compares runs
+from different sessions compares machine states, not code. So the baseline and this library are
+measured back to back, and a gate result is valid only for result files from the same session.
+
+### Machines
 
 Timings are compared only between runs on the **same machine**. A result file records the CPU,
 thread count, architecture and operating system, and the gate refuses to compare files whose

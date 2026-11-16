@@ -14,8 +14,10 @@ public sealed partial class Image
     /// <summary>
     /// Turn and flip the pixels of every frame, in place, so that the picture shows as its EXIF
     /// orientation says it is meant to be seen, then set that orientation to 1 (as stored) in a copy
-    /// of the EXIF block. Pixels are moved exactly, never resampled. An image without a readable
-    /// orientation, or already upright, is left as it is.
+    /// of the EXIF block. When the turn swaps width and height (orientations 5 to 8), the dimensions
+    /// the EXIF block records -- PixelXDimension and PixelYDimension of the EXIF IFD, ImageWidth and
+    /// ImageLength of IFD0 -- are swapped too. Pixels are moved exactly, never resampled. An image
+    /// without a readable orientation, or already upright, is left as it is.
     /// </summary>
     /// <returns>The orientation that was applied.</returns>
     /// <remarks>
@@ -35,7 +37,10 @@ public sealed partial class Image
         }
 
         Apply(p => p.Orient(orientation));
-        Metadata.Exif = ExifOrientationTag.Reset(exif!, offset, bigEndian, wide);
+
+        // Orientations 5 to 8 transpose the picture: the stored dimensions swap with it.
+        var transposed = (int)orientation >= 5;
+        Metadata.Exif = ExifOrientationTag.Reset(exif!, offset, bigEndian, wide, transposed);
         return orientation;
     }
 }
@@ -137,31 +142,119 @@ internal static class ExifOrientationTag
     private static uint U32(ReadOnlySpan<byte> data, bool bigEndian, int at) =>
         bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(data[at..]) : BinaryPrimitives.ReadUInt32LittleEndian(data[at..]);
 
-    /// <summary>A copy of <paramref name="exif"/> with the orientation value set to 1.</summary>
-    public static byte[] Reset(byte[] exif, int valueOffset, bool bigEndian, bool wide)
+    private const ushort ImageWidthTag = 0x0100;
+    private const ushort ImageLengthTag = 0x0101;
+    private const ushort ExifIfdPointerTag = 0x8769;
+    private const ushort PixelXDimensionTag = 0xA002;
+    private const ushort PixelYDimensionTag = 0xA003;
+
+    /// <summary>
+    /// A copy of <paramref name="exif"/> with the orientation value set to 1 and, when
+    /// <paramref name="swapDimensions"/>, the recorded width and height exchanged.
+    /// </summary>
+    public static byte[] Reset(byte[] exif, int valueOffset, bool bigEndian, bool wide, bool swapDimensions = false)
     {
         var copy = (byte[])exif.Clone();
-        var target = copy.AsSpan(valueOffset);
+        WriteValue(copy.AsSpan(valueOffset), bigEndian, wide, 1);
+
+        if (swapDimensions)
+        {
+            var start = copy.AsSpan().StartsWith("Exif\0\0"u8) ? 6 : 0;
+            var tiff = copy.AsSpan(start);
+            var ifd0 = U32(tiff, bigEndian, 4);
+            SwapPair(tiff, bigEndian, ifd0, ImageWidthTag, ImageLengthTag);
+            if (FindEntry(tiff, bigEndian, ifd0, ExifIfdPointerTag) is var pointer and >= 0)
+            {
+                SwapPair(tiff, bigEndian, U32(tiff, bigEndian, pointer + 8), PixelXDimensionTag, PixelYDimensionTag);
+            }
+        }
+
+        return copy;
+    }
+
+    /// <summary>
+    /// Exchange the values of two single-value SHORT or LONG entries of one IFD. Each keeps its own
+    /// type; when a value does not fit the other entry's type, the pair is left as it is rather than
+    /// written wrongly. Missing or malformed entries are ignored.
+    /// </summary>
+    private static void SwapPair(Span<byte> tiff, bool big, uint ifd, ushort first, ushort second)
+    {
+        var a = FindEntry(tiff, big, ifd, first);
+        var b = FindEntry(tiff, big, ifd, second);
+        if (a < 0 || b < 0 || !TryReadValue(tiff, big, a, out var aWide, out var aValue) || !TryReadValue(tiff, big, b, out var bWide, out var bValue))
+        {
+            return;
+        }
+
+        if ((!aWide && bValue > ushort.MaxValue) || (!bWide && aValue > ushort.MaxValue))
+        {
+            return;
+        }
+
+        WriteValue(tiff[(a + 8)..], big, aWide, bValue);
+        WriteValue(tiff[(b + 8)..], big, bWide, aValue);
+    }
+
+    /// <summary>The offset of the entry with <paramref name="tag"/> in the IFD at <paramref name="ifd"/>, or -1.</summary>
+    private static int FindEntry(ReadOnlySpan<byte> tiff, bool big, uint ifd, ushort tag)
+    {
+        if (ifd < 8 || ifd > (uint)tiff.Length - 2)
+        {
+            return -1;
+        }
+
+        int count = U16(tiff, big, (int)ifd);
+        for (var i = 0; i < count; i++)
+        {
+            var entry = (int)ifd + 2 + i * 12;
+            if (entry + 12 > tiff.Length)
+            {
+                return -1;
+            }
+
+            if (U16(tiff, big, entry) == tag)
+            {
+                return entry;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool TryReadValue(ReadOnlySpan<byte> tiff, bool big, int entry, out bool wide, out uint value)
+    {
+        var type = U16(tiff, big, entry + 2);
+        wide = type == TypeLong;
+        value = 0;
+        if (U32(tiff, big, entry + 4) != 1 || type is not (TypeShort or TypeLong))
+        {
+            return false;
+        }
+
+        value = wide ? U32(tiff, big, entry + 8) : U16(tiff, big, entry + 8);
+        return true;
+    }
+
+    private static void WriteValue(Span<byte> target, bool bigEndian, bool wide, uint value)
+    {
         if (wide)
         {
             if (bigEndian)
             {
-                BinaryPrimitives.WriteUInt32BigEndian(target, 1);
+                BinaryPrimitives.WriteUInt32BigEndian(target, value);
             }
             else
             {
-                BinaryPrimitives.WriteUInt32LittleEndian(target, 1);
+                BinaryPrimitives.WriteUInt32LittleEndian(target, value);
             }
         }
         else if (bigEndian)
         {
-            BinaryPrimitives.WriteUInt16BigEndian(target, 1);
+            BinaryPrimitives.WriteUInt16BigEndian(target, (ushort)value);
         }
         else
         {
-            BinaryPrimitives.WriteUInt16LittleEndian(target, 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(target, (ushort)value);
         }
-
-        return copy;
     }
 }
