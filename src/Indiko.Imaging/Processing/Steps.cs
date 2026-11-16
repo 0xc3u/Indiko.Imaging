@@ -46,6 +46,13 @@ public sealed class RowFunctionStep : PointStep
     /// <summary>The function.</summary>
     public PixelRowFunction Function { get; }
 
+    /// <summary>
+    /// A pass with the same result as the function, used instead of a fused pass when this step
+    /// stands alone with no point step next to it, typically because it can work on the stored
+    /// bytes directly. Null when there is none.
+    /// </summary>
+    internal Func<Pass>? Standalone { get; init; }
+
     /// <inheritdoc/>
     public override string ToString() => Name;
 }
