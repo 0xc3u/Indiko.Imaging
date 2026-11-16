@@ -9,7 +9,7 @@ namespace Indiko.Imaging;
 /// An image: one or more frames of the same size and <see cref="PixelFormat"/>, and the
 /// metadata that came with them.
 /// </summary>
-public sealed class Image : IDisposable
+public sealed partial class Image : IDisposable
 {
     private bool _disposed;
 
