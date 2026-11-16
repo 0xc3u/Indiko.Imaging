@@ -1,0 +1,15 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Indiko.Imaging/Indiko.Imaging.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Indiko.Imaging.Tests/Indiko.Imaging.Tests.csproj" />
+  </Folder>
+  <Folder Name="/bench/">
+    <Project Path="bench/Indiko.Imaging.Benchmarks.Catalog/Indiko.Imaging.Benchmarks.Catalog.csproj" />
+    <Project Path="bench/Indiko.Imaging.Benchmarks/Indiko.Imaging.Benchmarks.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Indiko.Imaging.Corpus/Indiko.Imaging.Corpus.csproj" />
+  </Folder>
+</Solution>

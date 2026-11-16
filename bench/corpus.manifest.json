@@ -1,0 +1,239 @@
+{
+  "version": 1,
+  "generator": "tools/Indiko.Imaging.Corpus",
+  "encoder": "Magick.NET 15.1.0.0 / Magick.NET Q16 AnyCPU net10.0 15.1.0",
+  "files": [
+    {
+      "name": "photo-12mp.png",
+      "sha256": "1ca428fa9f7d93cb79d379e405375a43fe485b6b189c102dd2edb151965b19ac",
+      "bytes": 19459579,
+      "width": 4000,
+      "height": 3000,
+      "description": "12 MP photograph, PNG truecolour 8-bit, default compression"
+    },
+    {
+      "name": "photo-12mp-rgba.png",
+      "sha256": "64d76625aeaf62ac2708b1a128b3e4f2c06fce2018fd1f997b0e7e56cdb70f07",
+      "bytes": 23082934,
+      "width": 4000,
+      "height": 3000,
+      "description": "12 MP photograph with soft-edged alpha, PNG truecolour\u002Balpha 8-bit"
+    },
+    {
+      "name": "photo-12mp-16bit.png",
+      "sha256": "ac490b0c4a09badda73a15ff89928740bb224634018a081a921832e8495dab5c",
+      "bytes": 62107873,
+      "width": 4000,
+      "height": 3000,
+      "description": "12 MP photograph, PNG truecolour 16-bit"
+    },
+    {
+      "name": "photo-12mp-palette.png",
+      "sha256": "6238d7da4fde80761fac18d8b0fb12ce79aa9d11d7dcd034d02e11a6b8ea73a9",
+      "bytes": 5070296,
+      "width": 4000,
+      "height": 3000,
+      "description": "12 MP photograph quantised to 256 colours, PNG indexed 8-bit"
+    },
+    {
+      "name": "photo-12mp-interlaced.png",
+      "sha256": "295930d2450e76aed962cca6667d7c86d06c52193e8358e143e70aa64359e395",
+      "bytes": 21562978,
+      "width": 4000,
+      "height": 3000,
+      "description": "12 MP photograph, PNG truecolour 8-bit, Adam7 interlaced"
+    },
+    {
+      "name": "photo-12mp-420.jpg",
+      "sha256": "210c0c88f8e9445ba624b6b6b5c1ec5ba5016f332d738a951e5efd92d3aee66d",
+      "bytes": 2225991,
+      "width": 4000,
+      "height": 3000,
+      "description": "12 MP photograph, baseline JPEG, quality 85, 4:2:0"
+    },
+    {
+      "name": "photo-12mp-444.jpg",
+      "sha256": "26b2c0be0fdf1be9cee3b7701df9234929529979bdcb1e786722587019c78a79",
+      "bytes": 3701229,
+      "width": 4000,
+      "height": 3000,
+      "description": "12 MP photograph, baseline JPEG, quality 90, 4:4:4"
+    },
+    {
+      "name": "photo-12mp-progressive.jpg",
+      "sha256": "0ce395be63335646b0e25aaacdec43c426440d675ddcbd73a6acd6a55fc14a97",
+      "bytes": 2111918,
+      "width": 4000,
+      "height": 3000,
+      "description": "12 MP photograph, progressive JPEG, quality 85, 4:2:0"
+    },
+    {
+      "name": "photo-12mp-lossy.webp",
+      "sha256": "e4b1036fe41804dda3f2f0b832a4b2f1b8335d81321bac5259b648d159af2eca",
+      "bytes": 1052230,
+      "width": 4000,
+      "height": 3000,
+      "description": "12 MP photograph, lossy WebP, quality 75, method 4"
+    },
+    {
+      "name": "photo-12mp-lossless.webp",
+      "sha256": "f6da93ca63f74fa12270e5c328404a22b7d1db9fcb861dd5fc295cf74b6c0965",
+      "bytes": 16398780,
+      "width": 4000,
+      "height": 3000,
+      "description": "12 MP photograph, lossless WebP, method 4"
+    },
+    {
+      "name": "photo-3mp-cmyk.jpg",
+      "sha256": "b67a65abdd74111feb52837ff820ff4bbb6618052fdf62512a64f14a7c3fdec6",
+      "bytes": 1213160,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph converted to CMYK, baseline JPEG, quality 90"
+    },
+    {
+      "name": "photo-3mp.gif",
+      "sha256": "dd41da299fbd57e96f43a9b8520a3a62ff9b4f3c78ad66c180e16749b665fdbf",
+      "bytes": 1435647,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph quantised to 256 colours with Floyd-Steinberg, GIF"
+    },
+    {
+      "name": "photo-3mp.bmp",
+      "sha256": "951ff4b15c967b5e941c7067cd77cb6b4f8fd3b5ea995d53b703cb12b7cd244b",
+      "bytes": 9000054,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, BMP 24-bit, BITMAPINFOHEADER"
+    },
+    {
+      "name": "photo-3mp.tga",
+      "sha256": "8727f1413b71910fbb4b884e066a7535186696d4722c3efe4e69923745747e5d",
+      "bytes": 9000018,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, TGA 24-bit uncompressed"
+    },
+    {
+      "name": "photo-3mp-rle.tga",
+      "sha256": "ce4d09b3fc3d59cad47d4cfdb9ef5f98ab1086e0974dc4a21aaaeb6261630a79",
+      "bytes": 9023829,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, TGA 24-bit run-length encoded"
+    },
+    {
+      "name": "photo-3mp-lzw.tif",
+      "sha256": "8da8f9b0ae3e8319410263c670636cdcf1b5052089a12af49fd2824ed38120c8",
+      "bytes": 6089810,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, TIFF RGB 8-bit, LZW with horizontal predictor, strips"
+    },
+    {
+      "name": "photo-3mp-deflate.tif",
+      "sha256": "93a6226c75fedbd4b8db80c1bbb2c58b3c361db2b1296b4aa59b34f0e45e452c",
+      "bytes": 5420148,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, TIFF RGB 8-bit, Deflate with horizontal predictor, strips"
+    },
+    {
+      "name": "photo-3mp-packbits.tif",
+      "sha256": "b02e3ab521e74fcd7d7d1aec272b6c31f995c327717ccf2c695af25cdf794e41",
+      "bytes": 9070844,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, TIFF RGB 8-bit, PackBits"
+    },
+    {
+      "name": "photo-3mp.qoi",
+      "sha256": "0d81eaf1ddcd5068363b9cca20e3f8e98d003ad03184a51f57005d090582313f",
+      "bytes": 6363275,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, QOI RGB"
+    },
+    {
+      "name": "photo-3mp.ppm",
+      "sha256": "1b1e8fef69ef689c0c42f39ddb542c48176ca551db450d260b1b9d6351ccd66d",
+      "bytes": 9000017,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, binary PPM 8-bit"
+    },
+    {
+      "name": "photo-3mp.pgm",
+      "sha256": "894c0adc091d97ce0a89d8a3e13f378297fe6cc8113445e70483bf6d674cee02",
+      "bytes": 3000017,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph in greyscale, binary PGM 8-bit"
+    },
+    {
+      "name": "photo-3mp-half.exr",
+      "sha256": "a2ec774d742cda1944fb259b7ebbca01e022e531aa39b33e49b4d7c544892d18",
+      "bytes": 18024313,
+      "width": 2000,
+      "height": 1500,
+      "description": "3 MP photograph, OpenEXR RGB half float"
+    },
+    {
+      "name": "doc-a4-g4.tif",
+      "sha256": "1ad8207ff69745b4f07eaf5d732cbb6e20a4410c8fc5091c3826cd216c513217",
+      "bytes": 56010,
+      "width": 2480,
+      "height": 3508,
+      "description": "A4 page of text at 300 dpi, bilevel TIFF, CCITT Group 4"
+    },
+    {
+      "name": "doc-a4.pbm",
+      "sha256": "a5b0711a0e2fa42197793c1e725dde96d9855f1b3727abc893681fb4af0444ec",
+      "bytes": 1087493,
+      "width": 2480,
+      "height": 3508,
+      "description": "A4 page of text at 300 dpi, binary PBM"
+    },
+    {
+      "name": "small-vga.png",
+      "sha256": "83f7516df5c85abb3eca8bafa23744b568dd5721aa91e1a6138da0d598a5dbfc",
+      "bytes": 518143,
+      "width": 640,
+      "height": 480,
+      "description": "640\u00D7480 photograph, PNG truecolour 8-bit"
+    },
+    {
+      "name": "overlay-vga-rgba.png",
+      "sha256": "457fc25784c2f4482fabe6be00607d3dbab12a110758648da0b204a0c130366c",
+      "bytes": 601011,
+      "width": 640,
+      "height": 480,
+      "description": "640\u00D7480 photograph with soft-edged alpha, for compositing, PNG truecolour\u002Balpha"
+    },
+    {
+      "name": "anim-vga-20f.gif",
+      "sha256": "10eb1ba33f5fa99f9f034d192293d982d79ca81d679d968323a27297e89952b6",
+      "bytes": 520315,
+      "width": 640,
+      "height": 480,
+      "description": "640\u00D7480 loop of 20 frames at 20 fps, GIF, full frames"
+    },
+    {
+      "name": "anim-vga-20f.webp",
+      "sha256": "73c1af995401fd91c610cd54ec438d3f36c0ee357a837f026a2b828700d9fe88",
+      "bytes": 99482,
+      "width": 640,
+      "height": 480,
+      "description": "640\u00D7480 loop of 20 frames at 20 fps, lossy WebP quality 75"
+    },
+    {
+      "name": "icon-multi.ico",
+      "sha256": "1f1290a85ee6409036f10c4f603a36646535d9a6e9060de7a073997549427527",
+      "bytes": 285478,
+      "width": 256,
+      "height": 256,
+      "description": "Icon with 16, 32, 48 and 256 px images, 32-bit with alpha"
+    }
+  ]
+}

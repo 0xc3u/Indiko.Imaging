@@ -1,0 +1,26 @@
+<Project>
+
+  <!--
+    Central package management: every version lives here once.
+
+    The shipping libraries under src/ have no package dependencies, and that is a rule,
+    not an accident (see CONTRIBUTING.md). The packages below serve tests, benchmarks and
+    the corpus generator only.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageVersion Include="xunit.v3" Version="4.0.3" />
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+
+    <!--
+      Encodes the benchmark corpus. Pinned: the corpus manifest records the hash of every
+      file, and a different encoder version writes different bytes.
+    -->
+    <PackageVersion Include="Magick.NET-Q16-AnyCPU" Version="15.1.0" />
+  </ItemGroup>
+
+</Project>

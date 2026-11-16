@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    What both measurement harnesses share: the scenario catalog, the corpus check,
+    the neutral result file and the gate that compares two of them. It knows nothing
+    about any particular imaging library; a harness supplies a ScenarioRunner.
+  -->
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+  </ItemGroup>
+
+</Project>

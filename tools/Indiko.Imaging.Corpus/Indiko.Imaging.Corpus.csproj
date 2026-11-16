@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Generates the benchmark corpus into bench/corpus and checks it against
+    bench/corpus.manifest.json. Commands: generate (default), pin. See docs/PERFORMANCE.md.
+
+    The pictures are drawn in code from a fixed seed, so the corpus carries no third-party
+    content and no licence beyond this repository's. An established encoder writes the files,
+    because the library cannot encode anything yet and the inputs must not depend on the code
+    under test.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Magick.NET-Q16-AnyCPU" />
+    <ProjectReference Include="..\..\bench\Indiko.Imaging.Benchmarks.Catalog\Indiko.Imaging.Benchmarks.Catalog.csproj" />
+  </ItemGroup>
+
+</Project>

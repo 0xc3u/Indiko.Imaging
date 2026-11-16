@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.cs  text eol=lf
+*.sln text eol=crlf
+*.png binary
+*.jpg binary
+*.gif binary
+*.webp binary
+*.tif binary
+*.bmp binary
+*.qoi binary
+*.exr binary

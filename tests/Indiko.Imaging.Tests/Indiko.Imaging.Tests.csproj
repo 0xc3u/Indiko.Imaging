@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    xunit v3 builds a test executable on Microsoft.Testing.Platform; run the project
+    directly rather than through the VSTest runner. See README.md.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+    <NoWarn>$(NoWarn);xUnit1051;CA1707</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Indiko.Imaging\Indiko.Imaging.csproj" />
+    <ProjectReference Include="..\..\bench\Indiko.Imaging.Benchmarks.Catalog\Indiko.Imaging.Benchmarks.Catalog.csproj" />
+  </ItemGroup>
+
+</Project>

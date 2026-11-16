@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Indiko.Imaging</RootNamespace>
+    <AssemblyName>Indiko.Imaging</AssemblyName>
+    <PackageId>Indiko.Imaging</PackageId>
+    <Title>Indiko.Imaging</Title>
+    <Description>Fully managed, cross-platform image decoding, encoding and processing for .NET. No native dependencies; trimming- and AOT-compatible.</Description>
+    <PackageTags>image;imaging;graphics;resize;jpeg;png;gif;webp;tiff;bmp;tga;qoi;exr;icc;exif</PackageTags>
+  </PropertyGroup>
+
+</Project>
