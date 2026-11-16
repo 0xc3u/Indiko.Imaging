@@ -18,7 +18,7 @@ public enum LumaWeights
 /// The colour adjustments follow the definitions of the W3C Filter Effects specification and
 /// work on encoded values, as that specification does.
 /// </remarks>
-public sealed class ProcessingBuilder
+public sealed partial class ProcessingBuilder
 {
     private readonly List<ProcessingStep> _steps = [];
 
@@ -53,6 +53,16 @@ public sealed class ProcessingBuilder
 
     /// <summary>A custom per-channel curve on encoded colour values 0..1.</summary>
     public ProcessingBuilder Curve(string name, Func<float, float> function) => Add(new CurveStep(name, function));
+
+    /// <summary>
+    /// A custom function on rows of straight float RGBA, told where each row lies. Fuses with the
+    /// point steps around it.
+    /// </summary>
+    public ProcessingBuilder ProcessRows(PixelRowFunction function, string name = "ProcessRows")
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return Add(new RowFunctionStep(name, function));
+    }
 
     /// <summary>A custom colour matrix.</summary>
     public ProcessingBuilder ColorMatrix(ColorMatrix matrix) => Add(new MatrixStep("ColorMatrix", matrix));

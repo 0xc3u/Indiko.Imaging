@@ -6,6 +6,64 @@ public abstract class ProcessingStep
     private protected ProcessingStep()
     {
     }
+
+    /// <summary>
+    /// The pass that runs this step. Point steps return null: the planner fuses them. Every other
+    /// step brings its own pass, so new operations need no change to the planner.
+    /// </summary>
+    internal virtual Pass? CreatePass() => null;
+}
+
+/// <summary>Where a row of pixels handed to a <see cref="PixelRowFunction"/> lies in its image.</summary>
+/// <param name="X">Column of the first pixel.</param>
+/// <param name="Y">Row.</param>
+/// <param name="Width">Width of the image.</param>
+/// <param name="Height">Height of the image.</param>
+public readonly record struct RowPosition(int X, int Y, int Width, int Height);
+
+/// <summary>
+/// Changes a run of pixels in place: straight (non-premultiplied) float RGBA, nominally 0..1.
+/// Called from several threads at once, for different rows.
+/// </summary>
+public delegate void PixelRowFunction(Span<RgbaF> pixels, RowPosition position);
+
+/// <summary>
+/// A point step given as a function on rows of float RGBA, optionally aware of where the row lies.
+/// Fuses with the other point steps around it.
+/// </summary>
+public sealed class RowFunctionStep : PointStep
+{
+    /// <summary>A row-function step.</summary>
+    public RowFunctionStep(string name, PixelRowFunction function)
+    {
+        Name = name;
+        Function = function;
+    }
+
+    /// <summary>What the step is, for diagnostics.</summary>
+    public string Name { get; }
+
+    /// <summary>The function.</summary>
+    public PixelRowFunction Function { get; }
+
+    /// <inheritdoc/>
+    public override string ToString() => Name;
+}
+
+/// <summary>
+/// A step that is not a point step and runs as a pass of its own. Operations outside the core
+/// derive from it and return their pass.
+/// </summary>
+public abstract class PassStep : ProcessingStep
+{
+    private protected PassStep()
+    {
+    }
+
+    /// <summary>The pass that runs the step.</summary>
+    internal abstract Pass Build();
+
+    internal sealed override Pass CreatePass() => Build();
 }
 
 /// <summary>

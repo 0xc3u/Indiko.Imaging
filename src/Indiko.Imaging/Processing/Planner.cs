@@ -30,7 +30,7 @@ internal static class Planner
             {
                 ConvertStep convert => new ConvertPass(convert.Format),
                 ResizeStep resize => new ResizePass(resize.Options),
-                _ => throw new NotSupportedException($"No pass runs {step.GetType().Name}."),
+                _ => step.CreatePass() ?? throw new NotSupportedException($"No pass runs {step.GetType().Name}."),
             });
         }
 

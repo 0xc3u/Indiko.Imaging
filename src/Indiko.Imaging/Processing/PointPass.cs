@@ -36,6 +36,9 @@ internal sealed class PointPass : Pass
                 case MatrixStep matrix:
                     stages.Add(new MatrixStage(matrix.Matrix));
                     break;
+                case RowFunctionStep function:
+                    stages.Add(new FunctionStage(function.Function));
+                    break;
                 default:
                     throw new NotSupportedException(step.GetType().Name);
             }
@@ -54,6 +57,7 @@ internal sealed class PointPass : Pass
         var format = source.Format;
         var destination = mayModify ? source : context.Allocate(source.Width, source.Height, format);
         var width = source.Width;
+        var height = source.Height;
         var bytePath = format.Component == ComponentType.U8 && !format.Premultiplied;
 
         context.ForBands(source.Height, (long)width * _stages.Length * 4, (from, to) =>
@@ -65,11 +69,11 @@ internal sealed class PointPass : Pass
                 var output = destination.GetRow(y);
                 if (bytePath)
                 {
-                    RunBytes(format, input, output, width, scratch);
+                    RunBytes(format, input, output, width, height, y, scratch);
                 }
                 else
                 {
-                    RunFloats(format, input, output, width, scratch!);
+                    RunFloats(format, input, output, width, height, y, scratch!);
                 }
             }
         });
@@ -78,13 +82,13 @@ internal sealed class PointPass : Pass
     }
 
     /// <summary>8-bit straight-alpha storage: curves on bytes until the first matrix, floats after it.</summary>
-    private void RunBytes(PixelFormat format, Span<byte> input, Span<byte> output, int width, float[]? scratch)
+    private void RunBytes(PixelFormat format, Span<byte> input, Span<byte> output, int width, int height, int y, float[]? scratch)
     {
         var bpp = format.BytesPerPixel;
         var alpha = format.AlphaIndex;
-        var firstMatrix = Array.FindIndex(_stages, s => s is MatrixStage);
+        var firstMatrix = Array.FindIndex(_stages, s => s is not CurveStage);
 
-        // Curves before the first matrix run on the bytes directly; a fused run of curves is one table.
+        // Curves before the first other stage run on the bytes directly; a fused run of curves is one table.
         var leading = firstMatrix < 0 ? _stages.Length : firstMatrix;
         if (leading == 0)
         {
@@ -122,9 +126,10 @@ internal sealed class PointPass : Pass
                 codec.ToRgbaF(bytes, chunk, n);
             }
 
+            var position = new RowPosition(done, y, width, height);
             for (var s = firstMatrix; s < _stages.Length; s++)
             {
-                _stages[s].Apply(chunk);
+                _stages[s].Apply(chunk, position);
             }
 
             if (rgbaFast)
@@ -139,7 +144,7 @@ internal sealed class PointPass : Pass
     }
 
     /// <summary>Every other storage: through straight float RGBA.</summary>
-    private void RunFloats(PixelFormat format, Span<byte> input, Span<byte> output, int width, float[] scratch)
+    private void RunFloats(PixelFormat format, Span<byte> input, Span<byte> output, int width, int height, int y, float[] scratch)
     {
         var codec = PixelConverter.CodecFor(format);
         var bpp = format.BytesPerPixel;
@@ -154,9 +159,10 @@ internal sealed class PointPass : Pass
                 PixelConverter.Unpremultiply(chunk);
             }
 
+            var position = new RowPosition(done, y, width, height);
             foreach (var stage in _stages)
             {
-                stage.Apply(chunk);
+                stage.Apply(chunk, position);
             }
 
             if (format.Premultiplied)
@@ -217,8 +223,8 @@ internal sealed class PointPass : Pass
     {
         public abstract void Compile();
 
-        /// <summary>Apply to straight float RGBA.</summary>
-        public abstract void Apply(Span<float> rgba);
+        /// <summary>Apply to straight float RGBA lying at <paramref name="position"/>.</summary>
+        public abstract void Apply(Span<float> rgba, RowPosition position);
     }
 
     private sealed class CurveStage(List<Func<float, float>> functions) : Stage
@@ -256,7 +262,7 @@ internal sealed class PointPass : Pass
             return x;
         }
 
-        public override void Apply(Span<float> rgba)
+        public override void Apply(Span<float> rgba, RowPosition position)
         {
             for (var i = 0; i < rgba.Length; i += 4)
             {
@@ -292,7 +298,7 @@ internal sealed class PointPass : Pass
             _offset = Vector128.Create(m.O1, m.O2, m.O3, m.O4);
         }
 
-        public override void Apply(Span<float> rgba)
+        public override void Apply(Span<float> rgba, RowPosition position)
         {
             ref var p = ref MemoryMarshal.GetReference(rgba);
             for (var i = 0; i < rgba.Length; i += 4)
@@ -306,6 +312,16 @@ internal sealed class PointPass : Pass
                 r.StoreUnsafe(ref p, (nuint)i);
             }
         }
+    }
+
+    private sealed class FunctionStage(PixelRowFunction function) : Stage
+    {
+        public override void Compile()
+        {
+        }
+
+        public override void Apply(Span<float> rgba, RowPosition position) =>
+            function(MemoryMarshal.Cast<float, RgbaF>(rgba), position);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
