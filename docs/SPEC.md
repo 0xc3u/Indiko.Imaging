@@ -222,8 +222,8 @@ Every operation can be applied to the whole image or to a rectangle of it, unles
 - **Box blur** by radius.
 - **Median filter** by radius, alpha preserved optionally.
 - **Bokeh blur**, a lens blur from complex kernels, set by radius, component count and gamma.
-- **Arbitrary convolution** with a 1D, separable or 2D kernel. Edge handling: clamp, repeat,
-  mirror, wrap.
+- **Arbitrary convolution** with a 1D, separable or 2D kernel. Edge handling: clamp (repeat the
+  edge pixel), repeat (wrap around: the picture continues periodically) and mirror.
 - **Edge detection.**
   - Kernels: Kayyali, Kirsch, Laplacian 3×3, Laplacian 5×5, Laplacian of Gaussian, Prewitt,
     Roberts cross, Robinson, Scharr, Sobel.

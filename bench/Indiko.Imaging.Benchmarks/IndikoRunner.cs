@@ -13,6 +13,7 @@ public sealed class IndikoRunner : ScenarioRunner
 {
     private Func<object?> _run = () => null;
     private Image? _source;
+    private Image? _overlay;
     private readonly MemoryStream _output = new();
     private bool _reusesOutput;
 
@@ -24,7 +25,7 @@ public sealed class IndikoRunner : ScenarioRunner
         ScenarioKind.Decode or ScenarioKind.DecodeToSize => CanDecode(scenario.Input),
         ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg",
         ScenarioKind.Convert => CanDecode(scenario.Input),
-        ScenarioKind.Process => CanDecode(scenario.Input) && scenario.Arg("op") is "invert" or "chain" or "brightness" or "contrast" or "grayscale" or "resize",
+        ScenarioKind.Process => CanDecode(scenario.Input) && (scenario.OptionalArg("overlay") is not { } overlay || CanDecode(overlay)),
         ScenarioKind.Pipeline => scenario.Id == "pipeline/thumbnail-jpeg",
         _ => false,
     };
@@ -80,7 +81,13 @@ public sealed class IndikoRunner : ScenarioRunner
                     _source = decoded.ConvertTo(PixelFormat.Rgba8);
                 }
 
-                var describe = Operation(scenario);
+                if (scenario.OptionalArg("overlay") is { } overlayName)
+                {
+                    using var decodedOverlay = Image.Load(corpus.Read(overlayName));
+                    _overlay = decodedOverlay.ConvertTo(PixelFormat.Rgba8);
+                }
+
+                var describe = Operation(scenario, _overlay);
                 var source = _source;
                 _run = () => source.Derive(describe);
                 break;
@@ -174,7 +181,7 @@ public sealed class IndikoRunner : ScenarioRunner
         _ => throw new NotSupportedException(name),
     };
 
-    private static Action<ProcessingBuilder> Operation(Scenario scenario) => scenario.Arg("op") switch
+    private static Action<ProcessingBuilder> Operation(Scenario scenario, Image? overlay) => scenario.Arg("op") switch
     {
         "invert" => p => p.Invert(),
         "brightness" => p => p.Brightness(scenario.FloatArg("amount")),
@@ -193,6 +200,43 @@ public sealed class IndikoRunner : ScenarioRunner
             },
             Linear = scenario.BoolArg("linear"),
         }),
+        "crop" => p => p.Crop(new Rectangle(scenario.IntArg("x"), scenario.IntArg("y"), scenario.IntArg("width"), scenario.IntArg("height"))),
+        "rotate" => p => p.Rotate(scenario.FloatArg("degrees")),
+        "flip" => p => p.Flip(scenario.Arg("axis") == "horizontal" ? FlipAxis.Horizontal : FlipAxis.Vertical),
+        "skew" => p => p.Skew(scenario.FloatArg("x"), scenario.FloatArg("y")),
+        "projective" => p => p.Transform(new ProjectiveTransformBuilder().AppendTaper(TaperSide.Right, TaperCorner.Both, scenario.FloatArg("taper-fraction"))),
+        "gaussian-blur" => p => p.GaussianBlur(scenario.FloatArg("sigma")),
+        "gaussian-sharpen" => p => p.GaussianSharpen(scenario.FloatArg("sigma")),
+        "box-blur" => p => p.BoxBlur(scenario.IntArg("radius")),
+        "median" => p => p.MedianBlur(scenario.IntArg("radius")),
+        "bokeh-blur" => p => p.BokehBlur(scenario.IntArg("radius"), scenario.IntArg("components"), scenario.FloatArg("gamma")),
+        "edges" => p => p.DetectEdges(scenario.Arg("kernel") == "sobel" ? Processing.Convolution.EdgeKernel.Sobel : Processing.Convolution.EdgeKernel.Laplacian5x5),
+        "sepia" => p => p.Sepia(),
+        "saturate" => p => p.Saturate(scenario.FloatArg("amount")),
+        "hue" => p => p.HueRotate(scenario.FloatArg("degrees")),
+        "color-matrix" => p => p.PolaroidMatrix(),
+        "vignette" => p => p.Vignette(),
+        "glow" => p => p.Glow(),
+        "pixelate" => p => p.Pixelate(scenario.IntArg("size")),
+        "oil-paint" => p => p.OilPaint(scenario.IntArg("levels"), scenario.IntArg("brush")),
+        "histogram-equalize" => p => p.HistogramEqualization(new HistogramOptions
+        {
+            Method = scenario.Arg("method") == "global" ? HistogramMethod.Global : HistogramMethod.AdaptiveTiles,
+            ClipHistogram = scenario.BoolArg("clip"),
+        }),
+        "threshold" => p => p.BinaryThreshold(scenario.FloatArg("level")),
+        "adaptive-threshold" => p => p.AdaptiveThreshold(),
+        "quantize" => p => p.Quantize(scenario.Arg("method") == "wu"
+            ? new Processing.Quantization.WuQuantizer { MaxColors = scenario.IntArg("colors") }
+            : new Processing.Quantization.OctreeQuantizer { MaxColors = scenario.IntArg("colors") }),
+        "binary-dither" => p => p.BinaryDither(Processing.Quantization.Ditherer.Bayer8x8),
+        "draw-image" => p => p.DrawImage(
+            overlay!,
+            new Point(scenario.IntArg("x"), scenario.IntArg("y")),
+            scenario.Arg("blend") == "multiply" ? Processing.Compositing.BlendMode.Multiply : Processing.Compositing.BlendMode.Normal,
+            Processing.Compositing.AlphaComposition.SourceOver,
+            scenario.FloatArg("opacity")),
+        "entropy-crop" => p => p.EntropyCrop(),
         var op => throw new NotSupportedException(op),
     };
 
@@ -212,6 +256,7 @@ public sealed class IndikoRunner : ScenarioRunner
     protected override void Dispose(bool disposing)
     {
         _source?.Dispose();
+        _overlay?.Dispose();
         _output.Dispose();
         base.Dispose(disposing);
     }

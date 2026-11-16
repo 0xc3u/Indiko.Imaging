@@ -6,6 +6,41 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M3: processing)
+- **Geometry:**
+  - crop and pad; flips; exact quarter turns; rotate-and-flip;
+  - rotation by any angle, skew;
+  - composable affine and projective transform builders (with taper);
+  - entropy crop;
+  - EXIF orientation: `Image.AutoOrient`, and `Orient` as a step.
+- **Convolution:**
+  - arbitrary 2D and separable kernels with clamp, repeat and mirror edges;
+  - Gaussian blur and sharpen, box blur;
+  - median by sliding histograms;
+  - bokeh blur from complex separable kernels;
+  - edge detection with ten kernel families, including compass kernels;
+  - pixelate, oil paint.
+- **Colour and tone:**
+  - W3C saturate, hue rotation and sepia; lightness, opacity;
+  - looks (black and white, Kodachrome-like, lomograph-like, Polaroid-like);
+  - colour-vision-deficiency simulation (Machado et al. 2009);
+  - background colour, vignette, glow;
+  - histogram equalisation: global, adaptive tiles (CLAHE), sliding window, auto-level;
+  - binary and adaptive (Bradley–Roth) thresholds;
+  - channel swizzle and spatial remapping.
+- **Quantisation and dithering:**
+  - octree quantiser with alpha; web-safe, Werner and arbitrary palettes;
+  - exact or coarse colour matching; pixel sampling;
+  - nine error-diffusion kernels (optionally serpentine) and five ordered matrices;
+  - `Quantize` and `BinaryDither` steps.
+- **Compositing:** `DrawImage` with the 18 blend modes and 13 Porter–Duff operators of W3C
+  Compositing and Blending Level 1; opacity, tiling and resampled placement.
+- **Infrastructure:**
+  - steps bring their own passes;
+  - row functions know where their row lies;
+  - most operations can be restricted to a rectangle.
+
+
 ### Added (M2: PNG, JPEG, resize — in progress)
 - **PNG and APNG decoder.**
   - All colour types and bit depths, tRNS, Adam7.

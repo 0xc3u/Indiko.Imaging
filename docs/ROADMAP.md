@@ -9,7 +9,7 @@ pass.
 | **M0** ✔ | Foundations | Repository, licence, clean-room rules, specification, scenario catalog, corpus, harness, gate, baseline | The baseline is measured on all catalog scenarios it supports |
 | **M1** ✔ | Core | Image and frame model, memory (pooled, segmented for large images), the four pixel storages, bulk conversion with SIMD, the fused execution plan, format registry and detection, identify | Core tests pass; bulk-conversion micro benchmarks run |
 | **M2** ✔ | PNG, JPEG, resize | PNG/APNG and JPEG decode and encode, decode-to-size, all resampling filters, linear-light resizing | `decode/png-*`, `decode/jpeg-*`, `encode/png-*`, `encode/jpeg-*`, `decode-to-size/*`, `process/resize-*`, `pipeline/thumbnail-jpeg` pass the gate with `--require-complete` |
-| **M3** | Processing | Every remaining operation | `process/*` complete |
+| **M3** ✔ | Processing | Every remaining operation | `process/*` complete |
 | **M4** | More formats | GIF, BMP, TGA, PBM/PGM/PPM, QOI, ICO/CUR/ANI, TIFF | The corresponding `decode/*` and `encode/*` complete |
 | **M5** | Parity | WebP, OpenEXR, ICC conversion, colour spaces, EXIF/IPTC/XMP/CICP in full, metadata across format conversion | The whole catalog complete: **version 1** |
 

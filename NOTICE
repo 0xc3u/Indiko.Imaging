@@ -8,4 +8,11 @@ implementations. Each such part names its origin and licence in the header of
 the file concerned, and the licence texts are listed below as they are added.
 
 Third-party notices:
-  (none yet)
+
+  Werner palette (src/Indiko.Imaging/Processing/Quantization/WernerPalette.cs)
+    The 110 colours of Werner's Nomenclature of Colours, second edition (1821).
+    The hex values are averages sampled by Nicholas Rougeux from scans of the
+    book's hand-painted swatches (online edition: https://www.c82.net/werner),
+    published as a public-domain (CC0) dataset by Robert Rothenberg. The book
+    itself is in the public domain. No attribution is required; it is given
+    here so the origin of the values can be traced.
