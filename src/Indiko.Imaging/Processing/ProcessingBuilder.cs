@@ -55,9 +55,31 @@ public sealed partial class ProcessingBuilder
     public ProcessingBuilder Curve(string name, Func<float, float> function) => Add(new CurveStep(name, function));
 
     /// <summary>
-    /// A custom function on rows of straight float RGBA, told where each row lies. Fuses with the
-    /// point steps around it.
+    /// The per-row extension point: a custom function on rows of straight float RGBA, told where
+    /// each row lies. Fuses with the point steps around it.
     /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The function receives a run of pixels of one row, changes them in place and returns. Values
+    /// are straight (not premultiplied) and nominally 0..1, whatever the storage: 8- and 16-bit,
+    /// half and float, grey and colour, straight and premultiplied storages are all converted to
+    /// and from this form around the call. Grey storages keep only BT.709 luma of what is written.
+    /// </para>
+    /// <para>
+    /// A row may arrive in several runs; <see cref="RowPosition.X"/> is the column of the first
+    /// pixel of the run, <see cref="RowPosition.Y"/> its row, and <see cref="RowPosition.Width"/> and
+    /// <see cref="RowPosition.Height"/> the size of the image, so position-aware effects (gradients,
+    /// vignettes, masks) need no other state. Ignore the position for a plain per-pixel function.
+    /// </para>
+    /// <para>
+    /// The function is called from several threads at once for different rows, so it must not
+    /// keep mutable shared state, and it must change only the pixels it is handed.
+    /// </para>
+    /// </remarks>
+    /// <example><code>image.Apply(p => p.ProcessRows((pixels, at) =>
+    /// {
+    ///     foreach (ref var px in pixels) { px.R = 1 - px.R; }
+    /// }));</code></example>
     public ProcessingBuilder ProcessRows(PixelRowFunction function, string name = "ProcessRows")
     {
         ArgumentNullException.ThrowIfNull(function);

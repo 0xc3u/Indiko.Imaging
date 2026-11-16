@@ -22,7 +22,7 @@ internal static class Planner
 
             if (points is not null)
             {
-                passes.Add(new PointPass(points));
+                passes.Add(Fuse(points));
                 points = null;
             }
 
@@ -36,11 +36,15 @@ internal static class Planner
 
         if (points is not null)
         {
-            passes.Add(new PointPass(points));
+            passes.Add(Fuse(points));
         }
 
         return passes;
     }
+
+    /// <summary>A run of point steps as one pass; a lone row function may bring a faster pass of its own.</summary>
+    private static Pass Fuse(List<PointStep> points) =>
+        points is [RowFunctionStep { Standalone: { } standalone }] ? standalone() : new PointPass(points);
 
     /// <summary>
     /// Run the steps on every frame of <paramref name="image"/>. When <paramref name="inPlace"/>
