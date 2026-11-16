@@ -83,6 +83,7 @@ public sealed class ScenarioCatalog
         "decode" => ScenarioKind.Decode,
         "decode-to-size" => ScenarioKind.DecodeToSize,
         "encode" => ScenarioKind.Encode,
+        "convert" => ScenarioKind.Convert,
         "process" => ScenarioKind.Process,
         "pipeline" => ScenarioKind.Pipeline,
         _ => null,

@@ -22,7 +22,7 @@ same machine.
 
 | Piece | What it does |
 |---|---|
-| `bench/scenarios.json` | The catalog: about 90 scenarios across identify, decode, decode-to-size, encode, process and pipeline. Ids are stable and never renamed. |
+| `bench/scenarios.json` | The catalog: about 100 scenarios across identify, decode, decode-to-size, encode, convert, process and pipeline. Ids are stable and never renamed. |
 | `tools/Indiko.Imaging.Corpus` | Draws the inputs in code from a fixed seed and encodes them into `bench/corpus/` (about 240 MB, not committed). |
 | `bench/corpus.manifest.json` | Pins every corpus file by SHA-256. Every run verifies the corpus against it, so two libraries compared with each other provably read identical bytes. |
 | `bench/Indiko.Imaging.Benchmarks.Catalog` | Shared by every harness: catalog, corpus check, the BenchmarkDotNet class, the neutral result file, the gate. |
@@ -54,6 +54,8 @@ dotnet run -c Release --project $bench -- gate bench/results/indiko.json <baseli
   Animated inputs decode every frame.
 - **decode-to-size:** encoded bytes to pixels no larger than the target, by the fastest route
   available, for example scaling inside the decoder.
+- **convert:** pixels decoded during setup, in the `from` layout, to a new buffer in the `to`
+  layout.
 - **encode:** pixels to encoded bytes. The pixels are decoded during setup and are not measured.
   The output stream is reused.
 - **process:** one operation producing a **new** image from a source decoded during setup, as

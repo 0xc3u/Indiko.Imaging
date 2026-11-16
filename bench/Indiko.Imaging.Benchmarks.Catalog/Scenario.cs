@@ -17,6 +17,9 @@ public enum ScenarioKind
     /// <summary>Pixels decoded during setup to encoded bytes.</summary>
     Encode,
 
+    /// <summary>Pixels decoded during setup, in the <c>from</c> layout, to a new buffer in the <c>to</c> layout.</summary>
+    Convert,
+
     /// <summary>One operation on pixels decoded during setup. Produces a new image; the source is never touched.</summary>
     Process,
 

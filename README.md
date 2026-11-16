@@ -14,8 +14,8 @@ Fully managed, cross-platform image decoding, encoding and processing for .NET.
   light.
 - **Apache 2.0.**
 
-> **Status: M0 — foundations.** The repository, the benchmark harness and the corpus exist; the
-> library itself does not yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes when and
+> **Status: M1 — core.** Pixel model, memory, conversion, the fused processing pipeline, format
+> detection and identification, and Netpbm exist. Codecs follow from M2. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes when and
 > [docs/SPEC.md](docs/SPEC.md) for the complete scope.
 
 ## Planned scope (version 1)

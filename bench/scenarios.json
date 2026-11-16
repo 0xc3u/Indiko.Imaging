@@ -1,5 +1,5 @@
 {
-  "$comment": "The benchmark catalog. Arguments are explicit wherever libraries have different defaults, so that the same work is compared. Every scenario has a stable id; results and the speed gate are keyed by it. Inputs name files of the generated corpus (see bench/corpus.manifest.json). For encode and process scenarios the input is decoded during setup and is not part of the measurement. Never rename an id: add a new one and retire the old.",
+  "$comment": "The benchmark catalog. Arguments are explicit wherever libraries have different defaults, so that the same work is compared. Every scenario has a stable id; results and the speed gate are keyed by it. Inputs name files of the generated corpus (see bench/corpus.manifest.json). For encode, convert and process scenarios the input is decoded during setup and is not part of the measurement. Never rename an id: add a new one and retire the old.",
   "version": 1,
   "scenarios": [
     { "id": "identify/jpeg",               "kind": "identify", "input": "photo-12mp-420.jpg" },
@@ -53,6 +53,14 @@
     { "id": "encode/tiff-deflate",         "kind": "encode", "input": "photo-3mp.ppm",          "args": { "format": "tiff", "compression": "deflate", "predictor": "horizontal" } },
     { "id": "encode/qoi",                  "kind": "encode", "input": "photo-3mp.ppm",          "args": { "format": "qoi" } },
     { "id": "encode/ppm",                  "kind": "encode", "input": "photo-3mp.ppm",          "args": { "format": "ppm", "encoding": "binary" } },
+
+    { "id": "convert/rgb8-to-rgba8",           "kind": "convert", "input": "photo-3mp.ppm", "args": { "from": "rgb8",  "to": "rgba8" } },
+    { "id": "convert/rgba8-to-bgra8",          "kind": "convert", "input": "photo-3mp.ppm", "args": { "from": "rgba8", "to": "bgra8" } },
+    { "id": "convert/rgba8-to-rgbaf32",        "kind": "convert", "input": "photo-3mp.ppm", "args": { "from": "rgba8", "to": "rgbaf32" } },
+    { "id": "convert/rgba8-premultiply",       "kind": "convert", "input": "photo-3mp.ppm", "args": { "from": "rgba8", "to": "rgba8-premultiplied" } },
+
+    { "id": "process/invert-3mp",              "kind": "process", "input": "photo-3mp.ppm", "args": { "op": "invert" } },
+    { "id": "process/point-chain-3mp",         "kind": "process", "input": "photo-3mp.ppm", "args": { "op": "chain", "steps": "brightness 1.2; contrast 1.2; grayscale bt709" } },
 
     { "id": "process/resize-lanczos3-800",     "kind": "process", "input": "photo-12mp.png", "args": { "op": "resize", "width": "800", "height": "600", "filter": "lanczos3" } },
     { "id": "process/resize-bicubic-2000",     "kind": "process", "input": "photo-12mp.png", "args": { "op": "resize", "width": "2000", "height": "1500", "filter": "bicubic" } },
