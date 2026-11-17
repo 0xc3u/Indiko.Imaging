@@ -9,6 +9,7 @@ using Indiko.Imaging.Formats.Png;
 using Indiko.Imaging.Formats.Tiff;
 using Indiko.Imaging.Formats.Qoi;
 using Indiko.Imaging.Formats.Tga;
+using Indiko.Imaging.Formats.Webp.Lossy;
 
 namespace Indiko.Imaging.Corpus;
 
@@ -20,6 +21,11 @@ internal static class CrossCheck
 {
     public static int Run(string folder)
     {
+        if (Environment.GetCommandLineArgs().Contains("vp8"))
+        {
+            return Vp8Lossy(folder) == 0 ? 0 : 1;
+        }
+
         var failures = 0;
         foreach (var name in new[] { "small-vga.png", "photo-3mp.ppm" })
         {
@@ -128,6 +134,7 @@ internal static class CrossCheck
 
         failures += CheckGifFrames(folder);
         failures += BitmapsAndIcons(folder);
+        failures += Vp8Lossy(folder);
         return failures == 0 ? 0 : 1;
     }
 
@@ -291,5 +298,135 @@ internal static class CrossCheck
         }
 
         return failures;
+    }
+
+    /// <summary>
+    /// The VP8 lossy bitstream, wrapped here in a minimal simple-format RIFF container ("RIFF",
+    /// size, "WEBP", one "VP8 " chunk) and read by the established decoder. Prints size and PSNR
+    /// against the source, next to the established encoder's own file at the same quality and
+    /// method; then odd sizes and every method, which must decode at the right size and close to
+    /// the source. Run alone with "crosscheck vp8".
+    /// </summary>
+    private static int Vp8Lossy(string folder)
+    {
+        var failures = 0;
+        foreach (var name in new[] { "small-vga.png", "photo-12mp.png" })
+        {
+            var path = Path.Combine(folder, name);
+            using var source = Image.Load(path);
+            var rgba = new byte[source.Width * source.Height * 4];
+            source.CopyPixels(rgba, ExchangeFormat.Rgba8);
+            using var original = new MagickImage(path);
+
+            foreach (var quality in new[] { 50, 75, 90 })
+            {
+                // The container's defaults: SNS 50, filter 60, sharpness 0, 4 segments, 1 pass.
+                var options = new Vp8EncodeOptions(quality, 4, 1, 50, 60, 0, 4);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var bitstream = Vp8Encoder.Encode(rgba, source.Width, source.Height, source.Width * 4, options, ImagingConfiguration.Default);
+                var ms = clock.Elapsed.TotalMilliseconds;
+                var file = WrapVp8(bitstream);
+                if (Vp8Decode(file, source.Width, source.Height, rgba, out var mine) is { } error)
+                {
+                    Console.WriteLine($"FAIL  {name,-14} vp8 q{quality,-3} {error}");
+                    failures++;
+                    continue;
+                }
+
+                using var reference = (MagickImage)original.Clone();
+                reference.Quality = (uint)quality;
+                reference.Settings.SetDefine(MagickFormat.WebP, "method", "4");
+                var theirsFile = reference.ToByteArray(MagickFormat.WebP);
+                Vp8Decode(theirsFile, source.Width, source.Height, rgba, out var theirs);
+
+                var ok = mine > 28;
+                failures += ok ? 0 : 1;
+                Console.WriteLine(
+                    $"{(ok ? "ok  " : "FAIL")}  {name,-14} vp8 q{quality,-3} m4  {file.Length,10:N0} B  PSNR {mine:0.00} dB  {ms,6:0} ms" +
+                    $"   established: {theirsFile.Length,10:N0} B  PSNR {theirs:0.00} dB   size {100.0 * file.Length / theirsFile.Length,6:0.0} %");
+            }
+        }
+
+        // Odd sizes (partial macroblocks, one-pixel images) and every method.
+        using var small = Image.Load(Path.Combine(folder, "small-vga.png"));
+        var all = new byte[small.Width * small.Height * 4];
+        small.CopyPixels(all, ExchangeFormat.Rgba8);
+        var cases = new (int Width, int Height, int Method)[]
+        {
+            (1, 1, 4), (17, 9, 4), (33, 47, 4), (250, 3, 4), (640, 480, 0), (640, 480, 1), (640, 480, 2),
+            (640, 480, 3), (640, 480, 5), (640, 480, 6),
+        };
+        foreach (var (width, height, method) in cases)
+        {
+            // The top-left corner of the picture, rows still a whole picture row apart.
+            var crop = new byte[width * height * 4];
+            for (var y = 0; y < height; y++)
+            {
+                all.AsSpan(y * small.Width * 4, width * 4).CopyTo(crop.AsSpan(y * width * 4));
+            }
+
+            var options = new Vp8EncodeOptions(75, method, method == 6 ? 3 : 1, 50, 60, 3, 4);
+            var file = WrapVp8(Vp8Encoder.Encode(crop, width, height, width * 4, options, ImagingConfiguration.Default));
+            var error = Vp8Decode(file, width, height, crop, out var psnr);
+            var ok = error is null && psnr > 25;
+            failures += ok ? 0 : 1;
+            Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {$"{width}x{height}",-14} vp8 q75 m{method}  {file.Length,10:N0} B  PSNR {psnr:0.00} dB {error}");
+        }
+
+        return failures;
+    }
+
+    /// <summary>Decodes with the established decoder; null, or what went wrong.</summary>
+    private static string? Vp8Decode(byte[] file, int width, int height, byte[] source, out double psnr)
+    {
+        psnr = 0;
+        try
+        {
+            using var decoded = new MagickImage(file, MagickFormat.WebP);
+            if (decoded.Width != width || decoded.Height != height)
+            {
+                return $"decoded as {decoded.Width}x{decoded.Height}";
+            }
+
+            psnr = Psnr(source, decoded);
+            return null;
+        }
+        catch (MagickException ex)
+        {
+            return $"the established decoder refuses it: {ex.Message}";
+        }
+    }
+
+    private static byte[] WrapVp8(byte[] bitstream)
+    {
+        var padded = bitstream.Length + (bitstream.Length & 1);
+        var file = new byte[20 + padded];
+        "RIFF"u8.CopyTo(file);
+        BitConverter.TryWriteBytes(file.AsSpan(4), (uint)(12 + padded));
+        "WEBPVP8 "u8.CopyTo(file.AsSpan(8));
+        BitConverter.TryWriteBytes(file.AsSpan(16), (uint)bitstream.Length);
+        bitstream.CopyTo(file, 20);
+        return file;
+    }
+
+    private static double Psnr(byte[] rgba, MagickImage decoded)
+    {
+        using var pixels = decoded.GetPixelsUnsafe();
+        var theirs = pixels.ToByteArray(PixelMapping.RGBA)!;
+        double sum = 0;
+        long samples = 0;
+        for (var i = 0; i < rgba.Length; i++)
+        {
+            if ((i & 3) == 3)
+            {
+                continue;
+            }
+
+            var d = rgba[i] - theirs[i];
+            sum += d * d;
+            samples++;
+        }
+
+        return sum == 0 ? 99 : 10 * Math.Log10(255.0 * 255.0 * samples / sum);
     }
 }
