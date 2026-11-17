@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Indiko.Imaging.Formats.Bmp;
 
 namespace Indiko.Imaging.Formats;
 
@@ -15,6 +16,12 @@ internal sealed class BmpFormat : ImageFormat
 
     public override bool CanIdentify => true;
 
+    public override bool CanDecode => true;
+
+    public override bool CanEncode => true;
+
+    public override ImageEncoder CreateEncoder() => new BmpEncoder();
+
     public override bool IsMatch(ReadOnlySpan<byte> header)
     {
         if (header.Length < 18 || header[0] != (byte)'B' || header[1] != (byte)'M')
@@ -26,60 +33,37 @@ internal sealed class BmpFormat : ImageFormat
         return dib is 12 or 16 or 40 or 52 or 56 or 64 or 108 or 124;
     }
 
+    internal override Image Decode(ImageSource source, LoadOptions options) =>
+        DibDecoder.DecodeFile(source.GetAllMemory(), options, BmpDecoder.Default.SkippedPixels);
+
     internal override ImageInfo Identify(ImageSource source, LoadOptions options)
     {
-        var reader = new SourceReader(source, 14);
-        var dib = reader.ReadU32LE();
-        int width, height, bpp;
-        uint compression = 0, alphaMask = 0;
+        // The file header, the largest information header and the masks that may follow it.
+        Span<byte> prefix = stackalloc byte[14 + 124 + 16];
+        var n = source.ReadAt(0, prefix);
+        var header = DibHeader.Parse(prefix[..n], 14);
         var metadata = new ImageMetadata();
-        if (dib == 12)
+        if (header.XPixelsPerMeter > 0 && header.YPixelsPerMeter > 0)
         {
-            width = reader.ReadU16LE();
-            height = (short)reader.ReadU16LE();
-            reader.Skip(2);
-            bpp = reader.ReadU16LE();
-        }
-        else
-        {
-            width = (int)reader.ReadU32LE();
-            height = (int)reader.ReadU32LE();
-            reader.Skip(2);
-            bpp = reader.ReadU16LE();
-            if (dib >= 40)
-            {
-                compression = reader.ReadU32LE();
-                reader.Skip(4);
-                var x = (int)reader.ReadU32LE();
-                var y = (int)reader.ReadU32LE();
-                if (x > 0 && y > 0)
-                {
-                    metadata.Resolution = new Resolution(x, y, ResolutionUnit.PerMeter);
-                }
-
-                reader.Skip(8);
-                if (dib >= 56)
-                {
-                    reader.Skip(12);
-                    alphaMask = reader.ReadU32LE();
-                }
-            }
+            metadata.Resolution = new Resolution(header.XPixelsPerMeter, header.YPixelsPerMeter, ResolutionUnit.PerMeter);
         }
 
-        if (width <= 0 || height == 0 || height == int.MinValue)
+        if (!options.SkipMetadata && header.ColorSpaceType == DibHeader.ProfileEmbedded && header.ProfileSize > 0
+            && header.ProfileOffset >= header.HeaderSize && header.ProfileSize <= options.MaxAncillaryBytes
+            && 14L + header.ProfileOffset + header.ProfileSize <= source.Length)
         {
-            throw new InvalidImageContentException($"BMP dimensions {width}×{height} are invalid.");
+            var icc = new byte[header.ProfileSize];
+            source.ReadExactlyAt(14L + header.ProfileOffset, icc);
+            metadata.Icc = icc;
         }
 
-        // BI_ALPHABITFIELDS (6) always carries alpha; otherwise a non-zero alpha mask says so.
-        var hasAlpha = compression == 6 || (alphaMask != 0 && bpp is 16 or 32);
         return new ImageInfo
         {
             Format = this,
-            Width = width,
-            Height = Math.Abs(height),
-            PixelFormat = hasAlpha ? PixelFormat.Rgba8 : PixelFormat.Rgb8,
-            BitsPerPixel = bpp,
+            Width = header.Width,
+            Height = header.Height,
+            PixelFormat = header.HasAlpha ? PixelFormat.Rgba8 : PixelFormat.Rgb8,
+            BitsPerPixel = header.BitsPerPixel,
             Metadata = metadata,
         };
     }

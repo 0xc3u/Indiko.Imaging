@@ -23,7 +23,7 @@ public sealed class IndikoRunner : ScenarioRunner
         // Every format identifies; the catalog's identify scenarios need nothing more.
         ScenarioKind.Identify => true,
         ScenarioKind.Decode or ScenarioKind.DecodeToSize => CanDecode(scenario.Input),
-        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg",
+        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg" or "bmp",
         ScenarioKind.Convert => CanDecode(scenario.Input),
         ScenarioKind.Process => CanDecode(scenario.Input) && (scenario.OptionalArg("overlay") is not { } overlay || CanDecode(overlay)),
         ScenarioKind.Pipeline => scenario.Id == "pipeline/thumbnail-jpeg",
@@ -119,6 +119,7 @@ public sealed class IndikoRunner : ScenarioRunner
     private static ImageEncoder Encoder(Scenario scenario) => scenario.Arg("format") switch
     {
         "ppm" => new NetpbmEncoder(),
+        "bmp" => new Formats.Bmp.BmpEncoder { BitsPerPixel = scenario.IntArg("bits") },
         "png" when scenario.OptionalArg("colors") is { } colors => new Formats.Png.PngEncoder
         {
             ColorType = Formats.Png.PngColorType.Palette,
