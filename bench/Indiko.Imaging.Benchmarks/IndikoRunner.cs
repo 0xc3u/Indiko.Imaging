@@ -23,7 +23,7 @@ public sealed class IndikoRunner : ScenarioRunner
         // Every format identifies; the catalog's identify scenarios need nothing more.
         ScenarioKind.Identify => true,
         ScenarioKind.Decode or ScenarioKind.DecodeToSize => CanDecode(scenario.Input),
-        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg",
+        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg" or "tga" or "qoi",
         ScenarioKind.Convert => CanDecode(scenario.Input),
         ScenarioKind.Process => CanDecode(scenario.Input) && (scenario.OptionalArg("overlay") is not { } overlay || CanDecode(overlay)),
         ScenarioKind.Pipeline => scenario.Id == "pipeline/thumbnail-jpeg",
@@ -137,6 +137,12 @@ public sealed class IndikoRunner : ScenarioRunner
             Subsampling = scenario.Arg("subsampling") == "444" ? Formats.Jpeg.JpegSubsampling.Ratio444 : Formats.Jpeg.JpegSubsampling.Ratio420,
             Progressive = scenario.BoolArg("progressive"),
         },
+        "tga" => new Formats.Tga.TgaEncoder
+        {
+            BitsPerPixel = (Formats.Tga.TgaBitsPerPixel)scenario.IntArg("bits"),
+            Compression = scenario.Arg("compression") == "rle" ? Formats.Tga.TgaCompression.RunLength : Formats.Tga.TgaCompression.None,
+        },
+        "qoi" => new Formats.Qoi.QoiEncoder(),
         var f => throw new NotSupportedException(f),
     };
 

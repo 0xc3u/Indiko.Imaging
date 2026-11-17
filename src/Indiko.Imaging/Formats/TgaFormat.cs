@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Indiko.Imaging.Formats.Tga;
 
 namespace Indiko.Imaging.Formats;
 
@@ -14,6 +15,12 @@ internal sealed class TgaFormat : ImageFormat
     public override int HeaderSize => 18;
 
     public override bool CanIdentify => true;
+
+    public override bool CanDecode => true;
+
+    public override bool CanEncode => true;
+
+    public override ImageEncoder CreateEncoder() => new TgaEncoder();
 
     internal override bool IsWeakMatch => true;
 
@@ -40,21 +47,16 @@ internal sealed class TgaFormat : ImageFormat
 
     internal override ImageInfo Identify(ImageSource source, LoadOptions options)
     {
-        Span<byte> header = stackalloc byte[18];
-        source.ReadExactlyAt(0, header);
-        var imageType = header[2];
-        var depth = header[16];
-        var alphaBits = header[17] & 0x0F;
-        var format = imageType is 3 or 11 ? PixelFormat.Gray8
-            : depth == 32 || alphaBits > 0 ? PixelFormat.Rgba8
-            : PixelFormat.Rgb8;
+        var header = TgaHeader.Read(source);
         return new ImageInfo
         {
             Format = this,
-            Width = BinaryPrimitives.ReadUInt16LittleEndian(header[12..]),
-            Height = BinaryPrimitives.ReadUInt16LittleEndian(header[14..]),
-            PixelFormat = format,
-            BitsPerPixel = depth,
+            Width = header.Width,
+            Height = header.Height,
+            PixelFormat = header.Format,
+            BitsPerPixel = header.Depth,
         };
     }
+
+    internal override Image Decode(ImageSource source, LoadOptions options) => TgaDecoder.Decode(source, options, this);
 }
