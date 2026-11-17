@@ -3,6 +3,7 @@ using Indiko.Imaging.Benchmarks;
 using Indiko.Imaging.Formats;
 using Indiko.Imaging.Formats.Gif;
 using Indiko.Imaging.Formats.Bmp;
+using Indiko.Imaging.Formats.Exr;
 using Indiko.Imaging.Formats.Icon;
 using Indiko.Imaging.Formats.Jpeg;
 using Indiko.Imaging.Formats.Png;
@@ -128,6 +129,7 @@ internal static class CrossCheck
 
         failures += CheckGifFrames(folder);
         failures += BitmapsAndIcons(folder);
+        failures += OpenExr(folder);
         return failures == 0 ? 0 : 1;
     }
 
@@ -288,6 +290,82 @@ internal static class CrossCheck
                 failures += ok ? 0 : 1;
                 Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {name,-20} {label,-18} {bytes.Length,10:N0} B  decoders differ: mean {mean:0.000}, max {max}, {differ} samples");
             }
+        }
+
+        return failures;
+    }
+
+    private static Image Grey(Image image)
+    {
+        var grey = new byte[image.Width * image.Height];
+        image.CopyPixels(grey, ExchangeFormat.Gray8);
+        return Image.FromPixels(grey, image.Width, image.Height, ExchangeFormat.Gray8);
+    }
+
+    /// <summary>
+    /// OpenEXR at 16 bits: this library's decode and the established decoder's of the same file.
+    /// </summary>
+    private static int OpenExr(string folder)
+    {
+        var failures = 0;
+        var cases = new (string Source, string Label, ExrEncoder Encoder)[]
+        {
+            ("small-vga.png", "exr half zip", new ExrEncoder { Compression = ExrCompression.Zip }),
+            ("small-vga.png", "exr half zips", new ExrEncoder { Compression = ExrCompression.Zips }),
+            ("small-vga.png", "exr half rle", new ExrEncoder { Compression = ExrCompression.Rle }),
+            ("small-vga.png", "exr half none", new ExrEncoder { Compression = ExrCompression.None }),
+            ("small-vga.png", "exr float none", new ExrEncoder { Compression = ExrCompression.None, PixelType = ExrPixelType.SingleFloat }),
+            ("small-vga.png", "exr float zip", new ExrEncoder { Compression = ExrCompression.Zip, PixelType = ExrPixelType.SingleFloat }),
+            ("overlay-vga-rgba.png", "exr rgba half zip", new ExrEncoder { Compression = ExrCompression.Zip }),
+            ("overlay-vga-rgba.png", "exr rgba float zips", new ExrEncoder { Compression = ExrCompression.Zips, PixelType = ExrPixelType.SingleFloat }),
+            ("small-vga.png", "exr grey half zip", new ExrEncoder { Compression = ExrCompression.Zip }),
+        };
+
+        foreach (var (name, label, encoder) in cases)
+        {
+            using var loaded = Image.Load(Path.Combine(folder, name));
+            using var source = label.Contains("grey", StringComparison.Ordinal) ? Grey(loaded) : loaded.Clone();
+            using var stream = new MemoryStream();
+            source.Save(stream, encoder);
+            var bytes = stream.ToArray();
+            using var ours = Image.Load(bytes);
+
+            // OpenEXR colour is premultiplied. The established decoder hands it out as stored, so
+            // it is compared with this library's premultiplied values, scaled to 16 bits.
+            var mine = new float[ours.Width * ours.Height * 4];
+            ours.CopyPixels(System.Runtime.InteropServices.MemoryMarshal.AsBytes(mine.AsSpan()), ExchangeFormat.RgbaF32Premultiplied);
+            var mine16 = new ushort[mine.Length];
+            for (var i = 0; i < mine.Length; i++)
+            {
+                mine16[i] = (ushort)(Math.Clamp(mine[i], 0f, 1f) * 65535.0 + 0.5);
+            }
+
+            ushort[] theirs;
+            try
+            {
+                using var reference = new MagickImage(bytes, MagickFormat.Exr);
+                using var pixels = reference.GetPixelsUnsafe();
+                theirs = pixels.ToShortArray(PixelMapping.RGBA)!;
+            }
+            catch (MagickException ex)
+            {
+                Console.WriteLine($"FAIL  {name,-20} {label,-20} the established decoder refuses it: {ex.Message}");
+                failures++;
+                continue;
+            }
+
+            var max = 0;
+            var differ = 0;
+            for (var i = 0; i < mine16.Length; i++)
+            {
+                var d = Math.Abs(mine16[i] - theirs[i]);
+                max = Math.Max(max, d);
+                differ += d > 0 ? 1 : 0;
+            }
+
+            var ok = max == 0;
+            failures += ok ? 0 : 1;
+            Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {name,-20} {label,-20} {bytes.Length,10:N0} B  16-bit decoders differ: max {max}, {differ} samples");
         }
 
         return failures;
