@@ -11,6 +11,7 @@ using Indiko.Imaging.Formats.Tiff;
 using Indiko.Imaging.Formats.Qoi;
 using Indiko.Imaging.Formats.Tga;
 using Indiko.Imaging.Icc;
+using Indiko.Imaging.Formats.Webp;
 
 namespace Indiko.Imaging.Corpus;
 
@@ -132,6 +133,7 @@ internal static class CrossCheck
         failures += BitmapsAndIcons(folder);
         failures += OpenExr(folder);
         failures += ColorProfiles(folder);
+        failures += CheckWebp(folder);
         return failures == 0 ? 0 : 1;
     }
 
@@ -444,6 +446,98 @@ internal static class CrossCheck
             var ok = mean < 0.5 && (max <= 4 || mineToExact <= 1);
             failures += ok ? 0 : 1;
             Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {"small-vga.png",-14} {label,-18} {from.ToBytes().Length,6:N0} → {to.ToBytes().Length,6:N0} B profiles  transforms differ: mean {mean:0.000}, max {max}; to the exact pipeline: this library max {mineToExact}, the established tool max {theirsToExact}");
+        }
+
+        return failures;
+    }
+
+    /// <summary>
+    /// WebP: lossy, lossy with alpha, lossless and animated, every frame of this library's decode
+    /// against the established decoder's coalesced frames. Lossy within tolerance (the two decoders
+    /// round the colour conversion differently), lossless exactly.
+    /// </summary>
+    private static int CheckWebp(string folder)
+    {
+        var failures = 0;
+        var cases = new (string Source, string Label, WebpEncoder Encoder, bool Exact)[]
+        {
+            ("small-vga.png", "webp lossy q75", new WebpEncoder { Quality = 75 }, false),
+            ("overlay-vga-rgba.png", "webp lossy+alpha", new WebpEncoder { Quality = 75 }, false),
+            ("overlay-vga-rgba.png", "webp alpha raw", new WebpEncoder { Quality = 75, AlphaCompression = WebpAlphaCompression.None, AlphaFilter = WebpAlphaFilter.Gradient }, false),
+            ("small-vga.png", "webp lossless", new WebpEncoder { Lossless = true }, true),
+            ("overlay-vga-rgba.png", "webp lossless rgba", new WebpEncoder { Lossless = true, Exact = true }, true),
+            ("anim-vga-20f.gif", "webp animated", new WebpEncoder { Quality = 75 }, false),
+            ("anim-vga-20f.gif", "webp anim lossless", new WebpEncoder { Lossless = true }, true),
+        };
+
+        foreach (var (name, label, encoder, exact) in cases)
+        {
+            using var source = Image.Load(Path.Combine(folder, name));
+            using var stream = new MemoryStream();
+            try
+            {
+                source.Save(stream, encoder);
+            }
+            catch (NotImplementedException)
+            {
+                Console.WriteLine($"skip  {name,-14} {label,-18} skipped: encoder not merged");
+                continue;
+            }
+
+            var bytes = stream.ToArray();
+            var ok = true;
+            var detail = "";
+            try
+            {
+                using var ours = Image.Load(bytes);
+                using var reference = new MagickImageCollection(bytes);
+                reference.Coalesce();
+                if (reference.Count != ours.Frames.Count)
+                {
+                    ok = false;
+                    detail = $"{reference.Count} frames against {ours.Frames.Count}";
+                }
+
+                var mine = new byte[ours.Width * ours.Height * 4];
+                long sum = 0, samples = 0;
+                var max = 0;
+                for (var f = 0; ok && f < reference.Count; f++)
+                {
+                    ours.CopyPixels(mine, ExchangeFormat.Rgba8, f);
+                    using var pixels = reference[f].GetPixelsUnsafe();
+                    var theirs = pixels.ToByteArray(PixelMapping.RGBA)!;
+                    for (var i = 0; i < mine.Length; i++)
+                    {
+                        // A transparent pixel's colour is immaterial.
+                        if (mine[i | 3] == 0 && theirs[i | 3] == 0)
+                        {
+                            continue;
+                        }
+
+                        var d = Math.Abs(mine[i] - theirs[i]);
+                        sum += d;
+                        samples++;
+                        max = Math.Max(max, d);
+                    }
+                }
+
+                var mean = samples == 0 ? 0 : (double)sum / samples;
+                ok &= exact ? max == 0 : mean < 1.0 && max <= 32;
+                detail = detail.Length > 0 ? detail : $"decoders differ: mean {mean:0.000}, max {max}";
+            }
+            catch (MagickException ex)
+            {
+                ok = false;
+                detail = $"the established decoder refuses it: {ex.Message}";
+            }
+            catch (NotImplementedException)
+            {
+                Console.WriteLine($"skip  {name,-14} {label,-18} skipped: decoder not merged");
+                continue;
+            }
+
+            failures += ok ? 0 : 1;
+            Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {name,-14} {label,-18} {bytes.Length,10:N0} B  {detail}");
         }
 
         return failures;

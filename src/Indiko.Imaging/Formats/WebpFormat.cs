@@ -1,3 +1,5 @@
+using Indiko.Imaging.Formats.Webp;
+
 namespace Indiko.Imaging.Formats;
 
 /// <summary>WebP (RFC 9649).</summary>
@@ -13,6 +15,15 @@ internal sealed class WebpFormat : ImageFormat
 
     public override bool CanIdentify => true;
 
+    public override bool CanDecode => true;
+
+    public override bool CanEncode => true;
+
+    public override ImageEncoder CreateEncoder() => new WebpEncoder();
+
+    internal override Image Decode(ImageSource source, LoadOptions options) =>
+        WebpDecoder.DecodeCore(source.GetAllMemory(), options, WebpDecoder.Default.Background);
+
     public override bool IsMatch(ReadOnlySpan<byte> header) =>
         header.Length >= 12 && header.StartsWith("RIFF"u8) && header[8..12].SequenceEqual("WEBP"u8);
 
@@ -23,6 +34,8 @@ internal sealed class WebpFormat : ImageFormat
         int width = 0, height = 0, frames = 0;
         var alpha = false;
         var lossless = false;
+        var extended = false;
+        var alphaChunk = false;
 
         while (reader.Remaining >= 8)
         {
@@ -37,6 +50,20 @@ internal sealed class WebpFormat : ImageFormat
                 width = (int)Read24(reader) + 1;
                 height = (int)Read24(reader) + 1;
                 alpha = (flags & 0x10) != 0;
+                extended = true;
+            }
+            else if (id == Riff.Id("ALPH"))
+            {
+                alphaChunk = true;
+            }
+            else if (id == Riff.Id("ANIM") && size >= 6)
+            {
+                var b = reader.ReadByte();
+                var g = reader.ReadByte();
+                var r = reader.ReadByte();
+                var a = reader.ReadByte();
+                metadata.BackgroundColor = new Rgba8(r, g, b, a);
+                metadata.LoopCount = reader.ReadU16LE();
             }
             else if (id == Riff.Id("VP8 ") && size >= 10)
             {
@@ -72,6 +99,10 @@ internal sealed class WebpFormat : ImageFormat
             else if (id == Riff.Id("ANMF"))
             {
                 frames++;
+                if (frames >= options.MaxFrames)
+                {
+                    break;
+                }
             }
             else if (!options.SkipMetadata && size <= options.MaxAncillaryBytes)
             {
@@ -108,7 +139,9 @@ internal sealed class WebpFormat : ImageFormat
             Format = this,
             Width = width,
             Height = height,
-            PixelFormat = alpha ? PixelFormat.Rgba8 : PixelFormat.Rgb8,
+            // Animations compose onto an RGBA canvas; a lossy still has alpha when it carries an
+            // alpha chunk, a lossless one when its header says so.
+            PixelFormat = frames > 0 || (lossless ? alpha : alphaChunk || (alpha && !extended)) ? PixelFormat.Rgba8 : PixelFormat.Rgb8,
             BitsPerPixel = alpha || lossless ? 32 : 24,
             FrameCount = Math.Max(1, frames),
             Metadata = metadata,

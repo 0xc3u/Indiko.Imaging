@@ -22,11 +22,14 @@ public sealed class IndikoRunner : ScenarioRunner
     {
         // Every format identifies; the catalog's identify scenarios need nothing more.
         ScenarioKind.Identify => true,
-        ScenarioKind.Decode or ScenarioKind.DecodeToSize => CanDecode(scenario.Input) && (scenario.Id != "decode/tiff-ccitt-g4" || CcittAvailable.Value),
-        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg" or "tiff" or "gif" or "tga" or "qoi" or "bmp",
+        ScenarioKind.Decode or ScenarioKind.DecodeToSize => CanDecode(scenario.Input) && (scenario.Id != "decode/tiff-ccitt-g4" || CcittAvailable.Value)
+            && (!NeedsWebpLossless(scenario.Input) || WebpLosslessDecodeAvailable.Value),
+        ScenarioKind.Encode => CanDecode(scenario.Input) && (scenario.Arg("format") is "ppm" or "png" or "jpeg" or "tiff" or "gif" or "tga" or "qoi" or "bmp"
+            || (scenario.Arg("format") == "webp" && WebpAvailable(scenario.OptionalArg("lossless") == "true"))),
         ScenarioKind.Convert => CanDecode(scenario.Input),
         ScenarioKind.Process => CanDecode(scenario.Input) && (scenario.OptionalArg("overlay") is not { } overlay || CanDecode(overlay)),
-        ScenarioKind.Pipeline => scenario.Id is "pipeline/thumbnail-jpeg" or "pipeline/jpeg-filters-jpeg",
+        ScenarioKind.Pipeline => scenario.Id is "pipeline/thumbnail-jpeg" or "pipeline/jpeg-filters-jpeg"
+            || (scenario.Id == "pipeline/png-to-webp" && WebpAvailable(lossless: false)),
         _ => false,
     };
 
@@ -44,6 +47,54 @@ public sealed class IndikoRunner : ScenarioRunner
             return false;
         }
     });
+
+    /// <summary>
+    /// WebP inputs other than the plain lossy photograph use the lossless bitstream: the lossless
+    /// file itself, and the animation, whose alpha is lossless-coded.
+    /// </summary>
+    private static bool NeedsWebpLossless(string input) =>
+        input.EndsWith(".webp", StringComparison.OrdinalIgnoreCase) && input != "photo-12mp-lossy.webp";
+
+    /// <summary>Whether the WebP lossless decoder exists yet: a one-pixel lossless file is read.</summary>
+    private static readonly Lazy<bool> WebpLosslessDecodeAvailable = new(() =>
+    {
+        // RIFF/WEBP, a VP8L chunk: signature, 1 × 1, no transforms, five one-symbol prefix codes.
+        byte[] file = [.. "RIFF"u8, 20, 0, 0, 0, .. "WEBPVP8L"u8, 8, 0, 0, 0, 0x2F, 0, 0, 0, 0, 0x88, 0x88, 0x08];
+        try
+        {
+            using var pixel = Image.Load(file);
+            return true;
+        }
+        catch (NotImplementedException)
+        {
+            return false;
+        }
+        catch (InvalidImageContentException)
+        {
+            return true; // the code exists, whatever it makes of this file
+        }
+    });
+
+    /// <summary>Whether the WebP encoder for lossy or lossless exists yet: a one-pixel image is written.</summary>
+    private static bool WebpAvailable(bool lossless) => (lossless ? WebpLosslessAvailable : WebpLossyAvailable).Value;
+
+    private static readonly Lazy<bool> WebpLossyAvailable = new(() => TryWebp(lossless: false));
+
+    private static readonly Lazy<bool> WebpLosslessAvailable = new(() => TryWebp(lossless: true));
+
+    private static bool TryWebp(bool lossless)
+    {
+        try
+        {
+            using var pixel = Image.Create(1, 1, PixelFormat.Rgb8);
+            pixel.Save(Stream.Null, new Formats.Webp.WebpEncoder { Lossless = lossless });
+            return true;
+        }
+        catch (NotImplementedException)
+        {
+            return false;
+        }
+    }
 
     private static bool CanDecode(string input) =>
         ImagingConfiguration.Default.Formats.FindByExtension(Path.GetExtension(input))?.CanDecode == true;
@@ -119,6 +170,21 @@ public sealed class IndikoRunner : ScenarioRunner
                     image.Apply(p => p.Resize(2000, 1500, Resampler.Bicubic).Contrast(1.1f).Saturate(1.1f).GaussianSharpen(1f));
                     _output.SetLength(0);
                     image.Save(_output, jpeg);
+                    return _output;
+                };
+                break;
+            }
+
+            case ScenarioKind.Pipeline when scenario.Id == "pipeline/png-to-webp":
+            {
+                // "decode; encode webp lossy q75 method 4"
+                var webp = new Formats.Webp.WebpEncoder { Quality = 75, Method = 4 };
+                _reusesOutput = true;
+                _run = () =>
+                {
+                    using var image = Image.Load(bytes);
+                    _output.SetLength(0);
+                    image.Save(_output, webp);
                     return _output;
                 };
                 break;
@@ -203,6 +269,12 @@ public sealed class IndikoRunner : ScenarioRunner
             Compression = scenario.Arg("compression") == "rle" ? Formats.Tga.TgaCompression.RunLength : Formats.Tga.TgaCompression.None,
         },
         "qoi" => new Formats.Qoi.QoiEncoder(),
+        "webp" => new Formats.Webp.WebpEncoder
+        {
+            Lossless = scenario.OptionalArg("lossless") == "true",
+            Quality = scenario.OptionalArg("quality") is { } quality ? int.Parse(quality, System.Globalization.CultureInfo.InvariantCulture) : null,
+            Method = int.Parse(scenario.OptionalArg("method") ?? "4", System.Globalization.CultureInfo.InvariantCulture),
+        },
         var f => throw new NotSupportedException(f),
     };
 
