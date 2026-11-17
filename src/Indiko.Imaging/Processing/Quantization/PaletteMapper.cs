@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using Indiko.Imaging.Conversion;
 using Indiko.Imaging.Memory;
 
@@ -50,7 +51,7 @@ internal static class PaletteMapper
         switch (dither)
         {
             case ErrorDiffusion diffusion when strength > 0:
-                Diffuse(lookup, pixels, palette, diffusion, strength, transparent, indices);
+                Diffuse(lookup, pixels, palette, diffusion, strength, transparent, configuration, indices);
                 break;
             case OrderedDither ordered when strength > 0:
                 Ordered(lookup, pixels, palette.Length, ordered, strength, transparent, configuration, indices);
@@ -143,7 +144,7 @@ internal static class PaletteMapper
     /// Error diffusion. Errors are carried as integers in units of 1/divisor and scaled by the
     /// strength in 16-bit fixed point; for Floyd–Steinberg at full strength this is exact.
     /// </summary>
-    private static void Diffuse<TLookup>(TLookup lookup, PixelBuffer pixels, Rgba8[] palette, ErrorDiffusion diffusion, float strength, int transparent, byte[] indices)
+    private static void Diffuse<TLookup>(TLookup lookup, PixelBuffer pixels, Rgba8[] palette, ErrorDiffusion diffusion, float strength, int transparent, ImagingConfiguration configuration, byte[] indices)
         where TLookup : struct, IColorLookup
     {
         var width = pixels.Width;
@@ -152,7 +153,18 @@ internal static class PaletteMapper
         var multiplier = (int)Math.Round(scale * 256.0 / diffusion.Divisor);
         if (IsFloydSteinberg(diffusion))
         {
-            FloydSteinberg(lookup, pixels, palette, multiplier, diffusion.Serpentine, transparent, indices);
+            var threads = configuration.MaxDegreeOfParallelism;
+            if (!diffusion.Serpentine && threads > 1 && pixels.Height >= 16 && (long)width * pixels.Height >= 256 * 1024)
+            {
+                // Beyond a few rows in flight the shared colour cache, not the rows, sets the pace;
+                // and rows that spin while waiting are best kept fewer than the cores.
+                FloydSteinbergWavefront(lookup, pixels, palette, multiplier, transparent, indices, Math.Min(Math.Min(threads, 8), pixels.Height / 4));
+            }
+            else
+            {
+                FloydSteinberg(lookup, pixels, palette, multiplier, diffusion.Serpentine, transparent, indices);
+            }
+
             return;
         }
 
@@ -229,7 +241,7 @@ internal static class PaletteMapper
 
     /// <summary>
     /// <see cref="Diffuse"/> for the Floyd–Steinberg matrix, written out: the common case, and the
-    /// same arithmetic as the general loop.
+    /// same arithmetic as the general loop (see <see cref="FloydSteinbergSpan"/>).
     /// </summary>
     private static void FloydSteinberg<TLookup>(TLookup lookup, PixelBuffer pixels, Rgba8[] palette, int multiplier, bool serpentine, int transparent, byte[] indices)
         where TLookup : struct, IColorLookup
@@ -238,53 +250,196 @@ internal static class PaletteMapper
         var row = new byte[width * 4];
         var current = new int[(width + 2) * 4];
         var next = new int[(width + 2) * 4];
-        ref var colors = ref MemoryMarshal.GetArrayDataReference(palette);
+        var colors = Channels(palette);
         for (var y = 0; y < pixels.Height; y++)
         {
             PixelConverter.Convert(pixels.Format, pixels.GetRow(y), PixelFormat.Rgba8, row, width);
-            Array.Clear(next);
-            ref var cur = ref MemoryMarshal.GetArrayDataReference(current);
-            ref var nxt = ref MemoryMarshal.GetArrayDataReference(next);
-            ref var src = ref MemoryMarshal.GetArrayDataReference(row);
-            ref var output = ref MemoryMarshal.GetArrayDataReference(indices);
-            output = ref Unsafe.Add(ref output, y * width);
             var backwards = serpentine && (y & 1) == 1;
-            var step = backwards ? -4 : 4;
-            for (int i = 0, x = backwards ? width - 1 : 0; i < width; i++, x += backwards ? -1 : 1)
+            var carry = default(FloydSteinbergCarry);
+            var output = indices.AsSpan(y * width, width);
+            if (backwards)
             {
-                var e = (x + 1) * 4;
-                var p = x * 4;
-                int a0 = Unsafe.Add(ref src, p + 3);
-                if (transparent >= 0 && a0 == 0)
-                {
-                    Unsafe.Add(ref output, x) = (byte)transparent;
-                    continue;
-                }
-
-                var r = Clamp(Unsafe.Add(ref src, p) + (Unsafe.Add(ref cur, e) * multiplier >> 16));
-                var g = Clamp(Unsafe.Add(ref src, p + 1) + (Unsafe.Add(ref cur, e + 1) * multiplier >> 16));
-                var b = Clamp(Unsafe.Add(ref src, p + 2) + (Unsafe.Add(ref cur, e + 2) * multiplier >> 16));
-                var a = Clamp(a0 + (Unsafe.Add(ref cur, e + 3) * multiplier >> 16));
-                var index = lookup.Find((byte)r, (byte)g, (byte)b, (byte)a);
-                Unsafe.Add(ref output, x) = index;
-                var chosen = Unsafe.Add(ref colors, index);
-                Spread(ref cur, ref nxt, e, step, r - chosen.R);
-                Spread(ref cur, ref nxt, e + 1, step, g - chosen.G);
-                Spread(ref cur, ref nxt, e + 2, step, b - chosen.B);
-                Spread(ref cur, ref nxt, e + 3, step, a - chosen.A);
+                FloydSteinbergSpan(lookup, row, current, next, output, colors, width - 1, -1, -1, true, multiplier, transparent, ref carry);
+            }
+            else
+            {
+                FloydSteinbergSpan(lookup, row, current, next, output, colors, 0, width, 1, true, multiplier, transparent, ref carry);
             }
 
             (current, next) = (next, current);
         }
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Spread(ref int current, ref int next, int e, int step, int error)
+    /// <summary>The palette as four ints per entry, for vector arithmetic.</summary>
+    private static int[] Channels(Rgba8[] palette)
     {
-        Unsafe.Add(ref current, e + step) += error * 7;
-        Unsafe.Add(ref next, e - step) += error * 3;
-        Unsafe.Add(ref next, e) += error * 5;
-        Unsafe.Add(ref next, e + step) += error;
+        var channels = new int[palette.Length * 4];
+        for (var i = 0; i < palette.Length; i++)
+        {
+            channels[i * 4] = palette[i].R;
+            channels[i * 4 + 1] = palette[i].G;
+            channels[i * 4 + 2] = palette[i].B;
+            channels[i * 4 + 3] = palette[i].A;
+        }
+
+        return channels;
+    }
+
+    /// <summary>Error on its way along a row: to the next pixel, and to the next row's two pending cells.</summary>
+    private struct FloydSteinbergCarry
+    {
+        public Vector128<int> Forward, Behind, Below;
+    }
+
+    /// <summary>
+    /// Floyd–Steinberg over pixels <paramref name="from"/> up to (not including)
+    /// <paramref name="to"/>, stepping by <paramref name="direction"/>. A pixel's error E goes
+    /// 7E to the next pixel and 3E, 5E, E to the cells of the next row behind, below and ahead of
+    /// it. Rather than adding into memory, the sums travel in registers: a next-row cell is
+    /// complete once the pixel ahead of it has been done, and is then written once. The
+    /// four channels are one vector. Errors are integers, so the sums are those of the
+    /// add-into-memory formulation exactly; the next row is written whole and needs no clearing.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void FloydSteinbergSpan<TLookup>(
+        TLookup lookup, ReadOnlySpan<byte> row, ReadOnlySpan<int> current, Span<int> next, Span<byte> output, int[] colors,
+        int from, int to, int direction, bool rowEnd, int multiplier, int transparent, ref FloydSteinbergCarry carry)
+        where TLookup : struct, IColorLookup
+    {
+        ref var src = ref MemoryMarshal.GetReference(row);
+        ref var cur = ref MemoryMarshal.GetReference(current);
+        ref var nxt = ref MemoryMarshal.GetReference(next);
+        ref var outRef = ref MemoryMarshal.GetReference(output);
+        ref var pal = ref MemoryMarshal.GetArrayDataReference(colors);
+        var forward = carry.Forward;
+        var behind = carry.Behind; // pending for the next-row cell behind this pixel
+        var below = carry.Below; // pending for the next-row cell below it
+        var scale = Vector128.Create(multiplier);
+        var max = Vector128.Create(255);
+        var step = direction * 4;
+        for (var x = from; x != to; x += direction)
+        {
+            var e = (x + 1) * 4; // error rows have one padding pixel either side
+            var p = x * 4;
+            Vector128<int> error;
+            if (transparent >= 0 && Unsafe.Add(ref src, p + 3) == 0)
+            {
+                Unsafe.Add(ref outRef, x) = (byte)transparent;
+                error = Vector128<int>.Zero;
+            }
+            else
+            {
+                var pixel = Vector128.WidenLower(Vector128.WidenLower(Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<uint>(ref Unsafe.Add(ref src, p))).AsByte())).AsInt32();
+                var spread = Vector128.ShiftRightArithmetic((Vector128.LoadUnsafe(ref cur, (nuint)e) + forward) * scale, 16);
+                var value = Vector128.Min(Vector128.Max(pixel + spread, Vector128<int>.Zero), max);
+                var index = lookup.Find((byte)value.GetElement(0), (byte)value.GetElement(1), (byte)value.GetElement(2), (byte)value.GetElement(3));
+                Unsafe.Add(ref outRef, x) = index;
+                error = value - Vector128.LoadUnsafe(ref pal, (nuint)(index * 4));
+            }
+
+            forward = error * 7;
+            (behind + error * 3).StoreUnsafe(ref nxt, (nuint)(e - step));
+            behind = below + error * 5;
+            below = error;
+        }
+
+        carry.Forward = forward;
+        carry.Behind = behind;
+        carry.Below = below;
+        if (rowEnd)
+        {
+            // The row ends here: the last two cells are complete.
+            var last = (to - direction + 1) * 4;
+            behind.StoreUnsafe(ref nxt, (nuint)last);
+            below.StoreUnsafe(ref nxt, (nuint)(last + step));
+        }
+    }
+
+    /// <summary>
+    /// <see cref="FloydSteinberg"/> left to right on several rows at once, with exactly the same
+    /// result. A pixel takes error only from the pixel before it and from the three above it, and
+    /// the cell below a pixel is complete once the pixel after it is done; so a row can run while
+    /// the row above is two pixels ahead. Workers claim rows in order and each trails the one above.
+    /// </summary>
+    private static void FloydSteinbergWavefront<TLookup>(TLookup lookup, PixelBuffer pixels, Rgba8[] palette, int multiplier, int transparent, byte[] indices, int threads)
+        where TLookup : struct, IColorLookup
+    {
+        const int Publish = 64;
+        var width = pixels.Width;
+        var height = pixels.Height;
+        var colors = Channels(palette);
+
+        // Error rows in a ring: row y reads ring[y] and writes ring[y + 1].
+        var ringSize = Math.Min(height + 1, threads * 2 + 2);
+        var ring = new int[ringSize][];
+        for (var i = 0; i < ringSize; i++)
+        {
+            ring[i] = new int[(width + 2) * 4];
+        }
+
+        // Pixels finished in each row, one cache line apart so that rows do not contend.
+        const int Pad = 16;
+        var progress = new int[height * Pad];
+        var claimed = -1;
+
+        // Rows are claimed in order by running workers, so a row only ever waits for rows that a
+        // running worker holds: however few threads the pool grants, the work completes.
+        Parallel.For(0, threads, new ParallelOptions { MaxDegreeOfParallelism = threads }, _ =>
+        {
+            var row = new byte[width * 4];
+            while (true)
+            {
+                var y = Interlocked.Increment(ref claimed);
+                if (y >= height)
+                {
+                    return;
+                }
+
+                // The next row's slot was last read by row y + 1 - ringSize; it must be finished.
+                if (y + 1 - ringSize >= 0)
+                {
+                    WaitFor(progress, (y + 1 - ringSize) * Pad, width);
+                }
+
+                PixelConverter.Convert(pixels.Format, pixels.GetRow(y), PixelFormat.Rgba8, row, width);
+                var current = ring[y % ringSize];
+                var next = ring[(y + 1) % ringSize];
+                var output = indices.AsSpan(y * width, width);
+                var carry = default(FloydSteinbergCarry);
+                var x = 0;
+                var spin = default(SpinWait);
+                while (x < width)
+                {
+                    // How far the row above allows: two pixels behind it, or all of it once done.
+                    var limit = width;
+                    if (y > 0)
+                    {
+                        var above = Volatile.Read(ref progress[(y - 1) * Pad]);
+                        limit = above >= width ? width : above - 1;
+                        if (limit <= x)
+                        {
+                            // Yields now and then, so that a preempted row ahead gets to run.
+                            spin.SpinOnce(sleep1Threshold: -1);
+                            continue;
+                        }
+                    }
+
+                    limit = Math.Min(limit, x + Publish);
+                    FloydSteinbergSpan(lookup, row, current, next, output, colors, x, limit, 1, limit == width, multiplier, transparent, ref carry);
+                    x = limit;
+                    Volatile.Write(ref progress[y * Pad], x);
+                }
+            }
+        });
+    }
+
+    private static void WaitFor(int[] progress, int slot, int target)
+    {
+        var spin = default(SpinWait);
+        while (Volatile.Read(ref progress[slot]) < target)
+        {
+            spin.SpinOnce(sleep1Threshold: -1);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
