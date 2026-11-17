@@ -6,6 +6,38 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M5: parity)
+- **WebP:** container (simple and extended, ICCP/EXIF/XMP chunks), VP8 lossy decoder, alpha
+  with all filters, animation composed with blend and dispose, selectable background handling
+  (`WebpDecoder.Background`). `WebpEncoder`: lossy (quality, method 0–6, spatial noise shaping,
+  filter strength and sharpness, segments), lossless VP8L (method 0–6, near-lossless, exact),
+  compressed or raw alpha, animation storing only changed rectangles.
+- **OpenEXR:** scanline decoding of half, float and uint channels with none, RLE, ZIPS, ZIP,
+  PXR24, B44 and B44A; `ExrEncoder` for half, float or uint with none, RLE, ZIPS or ZIP.
+- **Colour spaces** (`Indiko.Imaging.ColorSpaces`): RGB in 22 working spaces, CIE XYZ, xyY, Lab,
+  LCh(ab), Luv, LCh(uv), Hunter Lab, LMS, HSL, HSV, CMYK, YCbCr, YCCK and luma; sRGB, BT.709/2020,
+  gamma, L*, PQ and HLG companding; Bradford, von Kries and XYZ-scaling adaptation; standard
+  illuminants; any-to-any conversion single and in bulk; CICP mapping; `ConvertWorkingSpace` step.
+- **ICC profiles** (`Indiko.Imaging.Icc`): read and write v2 and v4 (byte-exact when unmodified,
+  unknown tags kept, profile ID), matrix/TRC, lut8/lut16, lutAtoB/BtoA and multi-process
+  transforms with every rendering intent, tetrahedral or trilinear CLUT interpolation, a 480-byte
+  built-in sRGB profile. `LoadOptions.ColorProfiles` converts or compacts on decode for every
+  format, including CMYK JPEG and TIFF through their profiles; `ConvertColorProfile`.
+- **Metadata** (`Indiko.Imaging.Metadata`): typed EXIF (all CIPA DC-008 tags, GPS and
+  interoperability IFDs, thumbnails, MakerNote kept in place, unknown tags kept), IPTC IIM 4.2 with
+  the UTF-8 marker and Photoshop resource wrapping, XMP as an XML document including JPEG extended
+  XMP; per-format metadata for every format, read on decode and used by default on encode;
+  quality, background, palette, colour-table mode, CICP, loop count and per-frame duration, blend,
+  disposal and stored bounds carry across format conversion; encoders correct EXIF dimensions.
+- **Core:** wrap memory owners and unmanaged memory; `SaveAsync`; Base64 data URIs;
+  rows of up to three images at once; live allocation counters and leak tracking on allocators.
+- TIFF strips and tiles compressed with WebP decode.
+
+### Changed (M5)
+- Float to 16-bit conversion rounds exactly (the product was rounded to float first).
+- Header parsing reads straight from in-memory sources: identify is 2–4× faster.
+- Encoder properties that were not set explicitly take their value from the image's metadata.
+
 ### Added (M4: more formats)
 - **GIF:** decoder with global and local colour tables, interlace, transparency, disposal,
   delays, loop count and XMP; every frame composed onto the full canvas. Encoder with any
