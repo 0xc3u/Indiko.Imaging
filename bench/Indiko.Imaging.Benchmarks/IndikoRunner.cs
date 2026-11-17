@@ -26,7 +26,7 @@ public sealed class IndikoRunner : ScenarioRunner
         ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg" or "tiff" or "gif" or "tga" or "qoi" or "bmp",
         ScenarioKind.Convert => CanDecode(scenario.Input),
         ScenarioKind.Process => CanDecode(scenario.Input) && (scenario.OptionalArg("overlay") is not { } overlay || CanDecode(overlay)),
-        ScenarioKind.Pipeline => scenario.Id == "pipeline/thumbnail-jpeg",
+        ScenarioKind.Pipeline => scenario.Id is "pipeline/thumbnail-jpeg" or "pipeline/jpeg-filters-jpeg",
         _ => false,
     };
 
@@ -105,6 +105,22 @@ public sealed class IndikoRunner : ScenarioRunner
                 var describe = Operation(scenario, _overlay);
                 var source = _source;
                 _run = () => source.Derive(describe);
+                break;
+            }
+
+            case ScenarioKind.Pipeline when scenario.Id == "pipeline/jpeg-filters-jpeg":
+            {
+                // Decode, resize, adjust, sharpen, encode: one fused plan between decode and encode.
+                var jpeg = new Formats.Jpeg.JpegEncoder { Quality = 85, Subsampling = Formats.Jpeg.JpegSubsampling.Ratio420 };
+                _reusesOutput = true;
+                _run = () =>
+                {
+                    using var image = Image.Load(bytes);
+                    image.Apply(p => p.Resize(2000, 1500, Resampler.Bicubic).Contrast(1.1f).Saturate(1.1f).GaussianSharpen(1f));
+                    _output.SetLength(0);
+                    image.Save(_output, jpeg);
+                    return _output;
+                };
                 break;
             }
 

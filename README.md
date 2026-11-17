@@ -14,8 +14,9 @@ Fully managed, cross-platform image decoding, encoding and processing for .NET.
   light.
 - **Apache 2.0.**
 
-> **Status: M3 — processing.** Core, PNG/APNG and JPEG in both directions, resizing, and the
-> processing operations of version 1 exist; the remaining formats follow in M4 and M5. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes when and
+> **Status: M4 — more formats.** Core, resizing, the processing operations of version 1, and
+> JPEG, PNG/APNG, GIF, TIFF, BMP, TGA, PBM/PGM/PPM, QOI and ICO/CUR/ANI in both directions
+> exist; WebP and OpenEXR follow in M5. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes when and
 > [docs/SPEC.md](docs/SPEC.md) for the complete scope.
 
 ## Planned scope (version 1)

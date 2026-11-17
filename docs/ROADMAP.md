@@ -10,7 +10,7 @@ pass.
 | **M1** ✔ | Core | Image and frame model, memory (pooled, segmented for large images), the four pixel storages, bulk conversion with SIMD, the fused execution plan, format registry and detection, identify | Core tests pass; bulk-conversion micro benchmarks run |
 | **M2** ✔ | PNG, JPEG, resize | PNG/APNG and JPEG decode and encode, decode-to-size, all resampling filters, linear-light resizing | `decode/png-*`, `decode/jpeg-*`, `encode/png-*`, `encode/jpeg-*`, `decode-to-size/*`, `process/resize-*`, `pipeline/thumbnail-jpeg` pass the gate with `--require-complete` |
 | **M3** ✔ | Processing | Every remaining operation | `process/*` complete |
-| **M4** | More formats | GIF, BMP, TGA, PBM/PGM/PPM, QOI, ICO/CUR/ANI, TIFF | The corresponding `decode/*` and `encode/*` complete |
+| **M4** ✔ | More formats | GIF, BMP, TGA, PBM/PGM/PPM, QOI, ICO/CUR/ANI, TIFF | The corresponding `decode/*` and `encode/*` complete |
 | **M5** | Parity | WebP, OpenEXR, ICC conversion, colour spaces, EXIF/IPTC/XMP/CICP in full, metadata across format conversion | The whole catalog complete: **version 1** |
 
 After version 1, as separate packages: `Indiko.Imaging.Avif` (AV1 decode and encode),
@@ -21,6 +21,10 @@ After version 1, as separate packages: `Indiko.Imaging.Avif` (AV1 decode and enc
 - **12-bit JPEG.** Moved from M2 to M5. The corpus encoder writes only 8-bit JPEG, and a decoder
   path without an independent reference file breaks the verification rule. It needs a
   permissively licensed 12-bit conformance file first.
-- **Pipeline scenarios.** `pipeline/png-to-webp` waits for WebP (M5); `pipeline/jpeg-filters-jpeg`
-  waits for saturation and sharpening (M3).
+- **Pipeline scenarios.** `pipeline/png-to-webp` waits for WebP (M5).
+- **WebP inside TIFF** (compression 50001) waits for the WebP decoder (M5).
+- **Speed gate for M3 and M4.** Both milestones were closed without a same-session gate run, at
+  the owner's decision. Measure baseline and library back to back before version 1; candidates
+  to look at first are `process/draw-image-*`, `process/crop`, `encode/tga` and `encode/bmp`,
+  which are bound by memory copies.
 

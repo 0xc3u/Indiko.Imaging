@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M4: more formats)
+- **GIF:** decoder with global and local colour tables, interlace, transparency, disposal,
+  delays, loop count and XMP; every frame composed onto the full canvas. Encoder with any
+  quantiser and dither, global or per-frame colour tables, transparency, animation, and frame
+  deduplication (only the changed rectangle is stored).
+- **TIFF:** classic and BigTIFF reading; multi-page (`TiffFile` for single pages); strips and
+  tiles, chunky and planar, fill order; white/black-is-zero, RGB, palette, transparency mask,
+  CMYK, YCbCr with subsampling, CIE/ICC/ITU Lab; 1–32-bit integer, signed, and 16/24/32/64-bit
+  float samples; associated and unassociated alpha; none, LZW (also the pre-6.0 bit order),
+  PackBits, Deflate, JPEG (new and old style) and CCITT; horizontal and floating-point
+  predictors; EXIF, ICC, XMP, IPTC. Encoder for 1–64 bits per pixel and float, every photometric
+  above but Lab, all those compressions but old-style JPEG, multi-page, strips compressed in
+  parallel.
+- **CCITT fax codecs** (ITU-T T.4 and T.6): modified Huffman, T.4 one- and two-dimensional,
+  T.6, both fill orders; decoding works on changing elements only.
+- **BMP:** core, info, V4, V5 and OS/2 headers; 1–32 bits; RLE4, RLE8, RLE24; bitfields of any
+  width; embedded ICC; selectable treatment of pixels RLE skips (`BmpDecoder`). Encoder for
+  1/2/4/8 (through a quantiser), 16, 24 and 32 bits.
+- **ICO, CUR, ANI:** PNG and bitmap entries with AND masks; `Image.Load` returns the largest
+  entry, `IconFile` every entry with its hotspot. Encoders for icons, cursors (hotspot scaled
+  per size) and animated cursors (`rate` and `seq`).
+- **TGA:** all six image types, 8–32 bits, colour maps, all four origins, RLE packets that run
+  across rows, the 2.0 extension area's alpha type. Encoder for 8/16/24/32 bits with optional
+  RLE.
+- **QOI:** decoder and encoder for RGB and RGBA with the colour-space byte.
+- `ImageMetadata.LoopCount`, read and written by GIF and APNG.
+
+### Changed (M4)
+- `PngEncoder.RepeatCount` is `int?`; when null, the image's `LoopCount` is used.
+- Floyd–Steinberg error diffusion runs several rows at once when not serpentine, with identical
+  output; the Wu quantiser builds its histogram in parallel bands.
+- ICO identification reports one frame, matching what decoding returns.
+
 ### Added (M3: processing)
 - **Geometry:**
   - crop and pad; flips; exact quarter turns; rotate-and-flip;
