@@ -45,8 +45,10 @@ internal abstract class RowCodec
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     protected static byte ToU8(float v) => (byte)(Clamp01(v) * 255f + 0.5f);
 
+    // In double: the product of a float and 65535 is exact there, so this rounds correctly. In
+    // float the product is rounded first, and values just below a half step round up.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    protected static ushort ToU16(float v) => (ushort)(Clamp01(v) * 65535f + 0.5f);
+    protected static ushort ToU16(float v) => (ushort)(Clamp01(v) * 65535.0 + 0.5);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     protected static uint ToBits(float v, int max) => (uint)(Clamp01(v) * max + 0.5f);
