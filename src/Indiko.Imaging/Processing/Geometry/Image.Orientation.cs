@@ -173,6 +173,78 @@ internal static class ExifOrientationTag
     }
 
     /// <summary>
+    /// <paramref name="exif"/> with the dimensions it records -- PixelXDimension and
+    /// PixelYDimension of the EXIF IFD, ImageWidth and ImageLength of IFD0 -- set to
+    /// <paramref name="width"/> and <paramref name="height"/> where they are present and differ.
+    /// The block itself when nothing differs or it cannot be read; otherwise a copy, patched in
+    /// place when the values fit their fields' types, and rewritten through the EXIF profile when not.
+    /// </summary>
+    public static byte[] SetDimensions(byte[] exif, int width, int height)
+    {
+        var start = exif.AsSpan().StartsWith("Exif\0\0"u8) ? 6 : 0;
+        var tiff = exif.AsSpan(start);
+        if (tiff.Length < 8 || !(tiff.StartsWith("II\x2A\0"u8) || tiff.StartsWith("MM\0\x2A"u8)))
+        {
+            return exif;
+        }
+
+        var big = tiff[0] == 'M';
+        var ifd0 = U32(tiff, big, 4);
+        var exifIfd = FindEntry(tiff, big, ifd0, ExifIfdPointerTag) is var pointer and >= 0 ? U32(tiff, big, pointer + 8) : 0u;
+        var targets = new[]
+        {
+            (Ifd: ifd0, Tag: ImageWidthTag, Value: (uint)width),
+            (Ifd: ifd0, Tag: ImageLengthTag, Value: (uint)height),
+            (Ifd: exifIfd, Tag: PixelXDimensionTag, Value: (uint)width),
+            (Ifd: exifIfd, Tag: PixelYDimensionTag, Value: (uint)height),
+        };
+
+        byte[]? copy = null;
+        foreach (var (ifd, tag, value) in targets)
+        {
+            var entry = ifd == 0 ? -1 : FindEntry(tiff, big, ifd, tag);
+            if (entry < 0 || !TryReadValue(tiff, big, entry, out var wide, out var current) || current == value)
+            {
+                continue;
+            }
+
+            if (!wide && value > ushort.MaxValue)
+            {
+                return Rewrite(exif, start, width, height);
+            }
+
+            copy ??= (byte[])exif.Clone();
+            WriteValue(copy.AsSpan(start + entry + 8), big, wide, value);
+        }
+
+        return copy ?? exif;
+    }
+
+    private static byte[] Rewrite(byte[] exif, int start, int width, int height)
+    {
+        var profile = Metadata.ExifProfile.TryParse(exif.AsSpan(start));
+        if (profile is null)
+        {
+            return exif;
+        }
+
+        if (profile.GetValue(Metadata.ExifTag.ImageWidth) is not null)
+        {
+            profile.SetValue(Metadata.ExifTag.ImageWidth, Metadata.ExifValue.FromUnsigned((uint)width));
+            profile.SetValue(Metadata.ExifTag.ImageLength, Metadata.ExifValue.FromUnsigned((uint)height));
+        }
+
+        if (profile.PixelXDimension is not null)
+        {
+            profile.PixelXDimension = width;
+            profile.PixelYDimension = height;
+        }
+
+        var bytes = profile.ToBytes();
+        return start == 0 ? bytes : [.. exif.AsSpan(0, start), .. bytes];
+    }
+
+    /// <summary>
     /// Exchange the values of two single-value SHORT or LONG entries of one IFD. Each keeps its own
     /// type; when a value does not fit the other entry's type, the pair is left as it is rather than
     /// written wrongly. Missing or malformed entries are ignored.

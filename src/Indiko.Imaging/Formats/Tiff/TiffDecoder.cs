@@ -99,7 +99,7 @@ internal static class TiffDecoder
                     pixels = ApplyMask(pixels, DecodePage(reader, mask, data, options), configuration);
                 }
 
-                buffers.Add(new ImageFrame(pixels));
+                buffers.Add(new ImageFrame(pixels, Describe(page)));
             }
         }
         catch
@@ -113,7 +113,56 @@ internal static class TiffDecoder
         }
 
         var metadata = options.SkipMetadata ? new ImageMetadata() : ReadMetadata(plan.Frames[0].Page.Ifd, options);
+        Describe(metadata, plan.Frames[0].Page, reader);
         return new Image(configuration, buffers, metadata);
+    }
+
+    /// <summary>A page's coding, as its frame's metadata.</summary>
+    internal static FrameMetadata Describe(TiffPage page)
+    {
+        var metadata = new FrameMetadata { Palette = Palette(page) };
+        metadata.SetFormatMetadata(new TiffFrameMetadata
+        {
+            CompressionTag = page.Compression,
+            PredictorTag = page.Predictor,
+            PhotometricTag = (int)page.Photometric,
+            BitsPerSample = page.Bits,
+            SamplesPerPixel = page.Samples,
+            SampleFormat = page.SampleFormat,
+            Planar = page.Planar,
+            Tiled = page.Tiled,
+        });
+        return metadata;
+    }
+
+    /// <summary>The file's byte order and the first page's colour map, as the image's metadata.</summary>
+    internal static void Describe(ImageMetadata metadata, TiffPage first, TiffReader reader)
+    {
+        metadata.SetFormatMetadata(new TiffMetadata { BigEndian = reader.BigEndian });
+        metadata.Palette = Palette(first);
+    }
+
+    /// <summary>A palette page's colour map as 8-bit RGBA, or null.</summary>
+    private static Rgba8[]? Palette(TiffPage page)
+    {
+        if (page.Photometric != TiffPhotometricValue.Palette || page.ColorMap is not { } map || page.Bits > 8)
+        {
+            return null;
+        }
+
+        var n = 1 << page.Bits;
+        if (map.Length < 3 * n)
+        {
+            return null;
+        }
+
+        var palette = new Rgba8[n];
+        for (var i = 0; i < n; i++)
+        {
+            palette[i] = new Rgba8((byte)(map[i] / 257), (byte)(map[n + i] / 257), (byte)(map[2 * n + i] / 257), 255);
+        }
+
+        return palette;
     }
 
     /// <summary>Make the mask (0 or 255 grey) the alpha of <paramref name="pixels"/>.</summary>

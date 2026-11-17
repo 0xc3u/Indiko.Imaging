@@ -283,6 +283,14 @@ internal sealed class IconDirectory
     public static Image DecodeLargest(ReadOnlyMemory<byte> data, LoadOptions options)
     {
         var directory = Read(data.Span, options.Integrity);
-        return DecodeEntry(data, directory.Largest, options);
+        var image = DecodeEntry(data, directory.Largest, options);
+        var icon = new IconMetadata { IsCursor = directory.IsCursor };
+        foreach (var entry in directory.Entries)
+        {
+            icon.Entries.Add(new IconEntryInfo(entry.Width, entry.Height, entry.BitsPerPixel, entry.IsPng, entry.Hotspot));
+        }
+
+        image.Metadata.SetFormatMetadata(icon);
+        return image;
     }
 }

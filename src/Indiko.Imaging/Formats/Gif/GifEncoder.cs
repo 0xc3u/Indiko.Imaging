@@ -27,20 +27,34 @@ public enum GifColorTableMode
 /// screen, and inside it mark unchanged pixels transparent when that makes the frame smaller.
 /// Frame disposal is chosen per frame: frames are left in place, except before a frame in which
 /// pixels turn transparent, where the earlier frame is cleared away.
+/// <para>
+/// Settings not set explicitly follow the image's metadata: the colour table mode
+/// (<see cref="GifMetadata"/>, then <see cref="ImageMetadata.ColorTableMode"/>), interlacing, the
+/// comments, and the palette itself -- an image whose every pixel is still in
+/// <see cref="ImageMetadata.Palette"/> is written with that palette, unquantised. The background
+/// colour index points at <see cref="ImageMetadata.BackgroundColor"/> when the global table holds it.
+/// </para>
 /// </remarks>
 public sealed class GifEncoder : ImageEncoder
 {
+    private readonly ColorQuantizer? _quantizer;
+    private readonly GifColorTableMode? _colorTableMode;
+    private readonly bool? _interlace;
+
     /// <inheritdoc/>
     public override ImageFormat Format => ImageFormats.Gif;
 
     /// <summary>
     /// Chooses the palette and maps pixels onto it, with its dither, matching and colour count
-    /// (at most 256). Default: <see cref="WuQuantizer"/> with Floyd–Steinberg dither.
+    /// (at most 256). Default: the metadata's palette when every pixel is in it, and otherwise a
+    /// <see cref="WuQuantizer"/> with Floyd–Steinberg dither.
     /// </summary>
-    public ColorQuantizer Quantizer { get; init; } = new WuQuantizer();
+    public ColorQuantizer Quantizer { get => _quantizer ?? DefaultQuantizer; init => _quantizer = value; }
 
-    /// <summary>One global colour table, or one per frame. Default: global.</summary>
-    public GifColorTableMode ColorTableMode { get; init; } = GifColorTableMode.Global;
+    private static readonly WuQuantizer DefaultQuantizer = new();
+
+    /// <summary>One global colour table, or one per frame. Default: as the metadata says, otherwise global.</summary>
+    public GifColorTableMode ColorTableMode { get => _colorTableMode ?? GifColorTableMode.Global; init => _colorTableMode = value; }
 
     /// <summary>
     /// Pixels with alpha below this become transparent, all others opaque: GIF has one
@@ -57,12 +71,45 @@ public sealed class GifEncoder : ImageEncoder
     /// <summary>Store only what changes from frame to frame. Default true.</summary>
     public bool DeduplicateFrames { get; init; } = true;
 
-    /// <summary>Write the rows interlaced (in four passes). Default false.</summary>
-    public bool Interlace { get; init; }
+    /// <summary>Write the rows interlaced (in four passes). Default: as the first frame was, otherwise not.</summary>
+    public bool Interlace { get => _interlace ?? false; init => _interlace = value; }
+
+    /// <summary>The settings in effect for one image: explicit ones, else the metadata's.</summary>
+    private sealed record Settings(ColorQuantizer Quantizer, GifColorTableMode ColorTableMode, bool Interlace);
+
+    private Settings Resolve(Image image)
+    {
+        var metadata = image.Metadata;
+        var gif = metadata.GetFormatMetadata<GifMetadata>();
+        var mode = _colorTableMode ?? gif?.ColorTableMode ?? (metadata.ColorTableMode == Imaging.ColorTableMode.Local ? GifColorTableMode.Local : GifColorTableMode.Global);
+        var interlace = _interlace ?? image.Frames.Root.Metadata.GetFormatMetadata<GifFrameMetadata>()?.Interlaced ?? false;
+        var quantizer = _quantizer
+            ?? (metadata.Palette is { Length: > 0 and <= 256 } palette && EncodingDefaults.FitsPalette(image, palette)
+                ? EncodingDefaults.ExactPalette(palette)
+                : DefaultQuantizer);
+        return new Settings(quantizer, mode, interlace);
+    }
 
     /// <inheritdoc/>
     protected override void EncodeCore(Image image, Stream destination)
     {
+        if (_quantizer is null || _colorTableMode is null || _interlace is null)
+        {
+            // Every setting explicit from here on: an encoder of its own, so this one stays shareable.
+            var settings = Resolve(image);
+            new GifEncoder
+            {
+                Quantizer = settings.Quantizer,
+                ColorTableMode = settings.ColorTableMode,
+                Interlace = settings.Interlace,
+                TransparencyThreshold = TransparencyThreshold,
+                LoopCount = LoopCount,
+                DeduplicateFrames = DeduplicateFrames,
+                SkipMetadata = SkipMetadata,
+            }.EncodeCore(image, destination);
+            return;
+        }
+
         var width = image.Width;
         var height = image.Height;
         if (width > ushort.MaxValue || height > ushort.MaxValue)
@@ -96,7 +143,7 @@ public sealed class GifEncoder : ImageEncoder
         var indexed = PaletteMapper.Map(pixels, palette, Quantizer.Dither, Quantizer.DitherStrength, TransparencyHandling.Keep, Quantizer.Matching, configuration);
         var table = new ColorTable(palette, -1);
         var global = ColorTableMode == GifColorTableMode.Global;
-        WriteScreen(header, screen, global ? table : null);
+        WriteScreen(header, screen, global ? table : null, image);
         WriteMetadata(header, image, animated: false);
         destination.Write(header.GetBuffer(), 0, (int)header.Length);
 
@@ -105,11 +152,17 @@ public sealed class GifEncoder : ImageEncoder
         destination.WriteByte(0x3B);
     }
 
-    private static void WriteScreen(MemoryStream output, Span<byte> screen, ColorTable? global)
+    private static void WriteScreen(MemoryStream output, Span<byte> screen, ColorTable? global, Image image)
     {
         screen[4] = global is null ? (byte)0 : (byte)(0x80 | ((global.Bits - 1) << 4) | (global.Bits - 1));
         screen[5] = 0; // background colour index
-        screen[6] = 0; // pixel aspect ratio not given
+        if (global is not null && image.Metadata.BackgroundColor is { } background)
+        {
+            var index = Array.FindIndex(global.Colors, c => c.A != 0 && c.R == background.R && c.G == background.G && c.B == background.B);
+            screen[5] = (byte)Math.Max(0, index);
+        }
+
+        screen[6] = image.Metadata.GetFormatMetadata<GifMetadata>()?.PixelAspectRatio ?? 0;
         output.Write(screen);
         global?.Write(output);
     }
@@ -126,6 +179,24 @@ public sealed class GifEncoder : ImageEncoder
                 output.Write([0x21, 0xFF, 11]);
                 output.Write("NETSCAPE2.0"u8);
                 output.Write([3, 1, (byte)repeats, (byte)(repeats >> 8), 0]);
+            }
+        }
+
+        if (!SkipMetadata && image.Metadata.GetFormatMetadata<GifMetadata>() is { Comments.Count: > 0 } gif)
+        {
+            foreach (var comment in gif.Comments)
+            {
+                // Comment extension: the text in sub-blocks of up to 255 bytes.
+                var text = System.Text.Encoding.Latin1.GetBytes(comment);
+                output.Write([0x21, 0xFE]);
+                for (var i = 0; i < text.Length; i += 255)
+                {
+                    var n = Math.Min(255, text.Length - i);
+                    output.WriteByte((byte)n);
+                    output.Write(text, i, n);
+                }
+
+                output.WriteByte(0);
             }
         }
 
@@ -321,7 +392,7 @@ public sealed class GifEncoder : ImageEncoder
                 global = BuildGlobal(alpha, wantTransparent: animated && dedup);
             }
 
-            WriteScreen(header, screen, global);
+            WriteScreen(header, screen, global, image);
             encoder.WriteMetadata(header, image, animated);
             destination.Write(header.GetBuffer(), 0, (int)header.Length);
 

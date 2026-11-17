@@ -31,9 +31,34 @@ internal static class DibDecoder
         }
 
         var declaredOffset = BinaryPrimitives.ReadUInt32LittleEndian(span[10..]);
+        var bmp = new BmpMetadata
+        {
+            BitsPerPixel = header.BitsPerPixel,
+            InfoHeaderSize = header.HeaderSize,
+            IsOs2 = header.IsOs2,
+            Compression = (BmpCompression)(int)header.Compression,
+            TopDown = header.TopDown,
+            Masks = (header.RedMask, header.GreenMask, header.BlueMask, header.AlphaMask),
+        };
         if (header.Compression is DibCompression.Jpeg or DibCompression.Png)
         {
-            return DecodeEmbedded(data, header, declaredOffset, metadata, options);
+            var embedded = DecodeEmbedded(data, header, declaredOffset, metadata, options);
+            embedded.Metadata.SetFormatMetadata(bmp);
+            return embedded;
+        }
+
+        metadata.SetFormatMetadata(bmp);
+        if (header.BitsPerPixel <= 8)
+        {
+            var useDeclared = declaredOffset >= FileHeaderSize + header.HeaderSize && declaredOffset < span.Length;
+            var table = ReadPalette(span, FileHeaderSize, header, useDeclared ? declaredOffset : span.Length, out var count);
+            var palette = new Rgba8[count];
+            for (var i = 0; i < count; i++)
+            {
+                palette[i] = new Rgba8((byte)table[i], (byte)(table[i] >> 8), (byte)(table[i] >> 16), 255);
+            }
+
+            metadata.Palette = count > 0 ? palette : null;
         }
 
         var pixels = DecodePixels(data, FileHeaderSize, header, declaredOffset, options, skipped, icon: false, out _);

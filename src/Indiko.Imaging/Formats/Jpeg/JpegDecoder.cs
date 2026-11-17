@@ -16,8 +16,8 @@ internal sealed class JpegDecoder
     private readonly ushort[][] _quant = new ushort[4][];
     private readonly HuffmanDecodeTable?[] _dc = new HuffmanDecodeTable?[4];
     private readonly HuffmanDecodeTable?[] _ac = new HuffmanDecodeTable?[4];
-    private readonly ImageMetadata _metadata = new();
-    private SortedDictionary<int, byte[]>? _icc;
+    private readonly JpegMetadataReader _reader;
+    private ImageMetadata _metadata = new();
     private JpegComponent[] _components = [];
     private int _restartInterval;
     private int _width, _height, _precision;
@@ -36,6 +36,7 @@ internal sealed class JpegDecoder
     private JpegDecoder(LoadOptions options)
     {
         _options = options;
+        _reader = new JpegMetadataReader(options);
     }
 
     public static Image Decode(ReadOnlyMemory<byte> data, LoadOptions options) => new JpegDecoder(options).Run(data.Span);
@@ -102,6 +103,11 @@ internal sealed class JpegDecoder
 
             var body = data.Slice(position + 2, length - 2);
             var next = position + length;
+            if (marker != 0xDA)
+            {
+                _reader.Segment(marker, body);
+            }
+
             switch (marker)
             {
                 case 0xC0 or 0xC1 or 0xC2:
@@ -132,9 +138,6 @@ internal sealed class JpegDecoder
                 case 0xE0:
                     ReadJfif(body);
                     break;
-                case 0xE1 or 0xE2 or 0xED when !_options.SkipMetadata:
-                    ReadMetadata(marker, body);
-                    break;
                 case 0xEE:
                     if (body.Length >= 12 && body.StartsWith("Adobe"u8))
                     {
@@ -157,11 +160,7 @@ internal sealed class JpegDecoder
             throw new InvalidImageContentException("The JPEG has no scan.");
         }
 
-        if (_icc is not null)
-        {
-            _metadata.Icc = _icc.Values.SelectMany(b => b).ToArray();
-        }
-
+        _metadata = _reader.Finish();
         return Output();
     }
 
@@ -307,68 +306,6 @@ internal sealed class JpegDecoder
         }
 
         _jfif = true;
-        var x = BinaryPrimitives.ReadUInt16BigEndian(body[8..]);
-        var y = BinaryPrimitives.ReadUInt16BigEndian(body[10..]);
-        if (x > 0 && y > 0)
-        {
-            _metadata.Resolution = new Resolution(x, y, body[7] switch
-            {
-                1 => ResolutionUnit.PerInch,
-                2 => ResolutionUnit.PerCentimeter,
-                _ => ResolutionUnit.AspectRatio,
-            });
-        }
-    }
-
-    private static readonly byte[] XmpId = "http://ns.adobe.com/xap/1.0/\0"u8.ToArray();
-
-    private void ReadMetadata(byte marker, ReadOnlySpan<byte> body)
-    {
-        if (body.Length > _options.MaxAncillaryBytes)
-        {
-            return;
-        }
-
-        if (marker == 0xE1 && body.StartsWith("Exif\0\0"u8))
-        {
-            _metadata.Exif = body[6..].ToArray();
-        }
-        else if (marker == 0xE1 && body.StartsWith(XmpId))
-        {
-            _metadata.Xmp = body[XmpId.Length..].ToArray();
-        }
-        else if (marker == 0xE2 && body.Length >= 14 && body.StartsWith("ICC_PROFILE\0"u8))
-        {
-            (_icc ??= [])[body[12]] = body[14..].ToArray();
-        }
-        else if (marker == 0xED && body.StartsWith("Photoshop 3.0\0"u8))
-        {
-            var p = 14;
-            while (p + 12 <= body.Length && body.Slice(p, 4).SequenceEqual("8BIM"u8))
-            {
-                var id = (body[p + 4] << 8) | body[p + 5];
-                var q = p + 6 + ((body[p + 6] + 2) & ~1);
-                if (q + 4 > body.Length)
-                {
-                    return;
-                }
-
-                var size = (int)BinaryPrimitives.ReadUInt32BigEndian(body[q..]);
-                q += 4;
-                if (size < 0 || q + size > body.Length)
-                {
-                    return;
-                }
-
-                if (id == 0x0404)
-                {
-                    _metadata.Iptc = body.Slice(q, size).ToArray();
-                    return;
-                }
-
-                p = q + ((size + 1) & ~1);
-            }
-        }
     }
 
     // ---------------- scans ----------------

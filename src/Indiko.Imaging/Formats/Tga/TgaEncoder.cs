@@ -57,11 +57,14 @@ public sealed class TgaEncoder : ImageEncoder
     /// </summary>
     public TgaBitsPerPixel? BitsPerPixel { get; init; }
 
-    /// <summary>Compression; none by default.</summary>
-    public TgaCompression Compression { get; init; } = TgaCompression.None;
+    private readonly TgaCompression? _compression;
+    private readonly TgaOrigin? _origin;
 
-    /// <summary>Row order; bottom-left by default, which every reader understands.</summary>
-    public TgaOrigin Origin { get; init; } = TgaOrigin.BottomLeft;
+    /// <summary>Compression. Default: the metadata's, otherwise none.</summary>
+    public TgaCompression Compression { get => _compression ?? TgaCompression.None; init => _compression = value; }
+
+    /// <summary>Row order. Default: the metadata's, otherwise bottom-left, which every reader understands.</summary>
+    public TgaOrigin Origin { get => _origin ?? TgaOrigin.BottomLeft; init => _origin = value; }
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentException">The image is wider or taller than 65535 pixels.</exception>
@@ -75,16 +78,21 @@ public sealed class TgaEncoder : ImageEncoder
         }
 
         var format = image.Format;
+        var tga = image.Metadata.GetFormatMetadata<TgaMetadata>();
         var bits = (int)(BitsPerPixel ?? (format.HasAlpha ? TgaBitsPerPixel.Bit32
             : format.IsColor ? TgaBitsPerPixel.Bit24
             : TgaBitsPerPixel.Bit8));
+        if (BitsPerPixel is null && tga is { BitsPerPixel: 16, ColorMapped: false } && format.Component == ComponentType.U8 && (!format.HasAlpha || tga.AlphaBits > 0))
+        {
+            bits = 16; // the file's 5-bit channels, which the pixels still hold unless they were changed
+        }
         if (bits is not (8 or 16 or 24 or 32))
         {
             throw new ArgumentOutOfRangeException(nameof(image), $"TGA cannot be written with {bits} bits per pixel.");
         }
 
-        var rle = Compression == TgaCompression.RunLength;
-        var topLeft = Origin == TgaOrigin.TopLeft;
+        var rle = (_compression ?? tga?.Compression ?? TgaCompression.None) == TgaCompression.RunLength;
+        var topLeft = (_origin ?? tga?.Origin ?? TgaOrigin.BottomLeft) == TgaOrigin.TopLeft;
         var alphaBits = bits == 32 ? 8 : bits == 16 && format.HasAlpha ? 1 : 0;
 
         Span<byte> header = stackalloc byte[TgaHeader.Size];
