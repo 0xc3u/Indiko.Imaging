@@ -53,6 +53,30 @@ internal static class TgaDecoder
         }
 
         var metadata = new ImageMetadata { SourceFormat = format };
+        metadata.SetFormatMetadata(new TgaMetadata
+        {
+            BitsPerPixel = header.Depth,
+            Compression = header.RunLength ? TgaCompression.RunLength : TgaCompression.None,
+            Origin = header.TopToBottom ? TgaOrigin.TopLeft : TgaOrigin.BottomLeft,
+            RightToLeft = header.RightToLeft,
+            AlphaBits = header.AlphaBits,
+            ColorMapped = header.Mapped,
+            Grayscale = header.Gray,
+        });
+        if (palette is not null && header.PixelKind == TgaPixelKind.Index8)
+        {
+            var bytes = header.Format.BytesPerPixel;
+            var count = Math.Clamp(header.MapFirstEntry + header.MapLength, 0, 256);
+            var entries = new Rgba8[count];
+            for (var i = 0; i < count; i++)
+            {
+                var e = palette.AsSpan(i * bytes, bytes);
+                entries[i] = new Rgba8(e[0], e[1], e[2], bytes == 4 ? e[3] : (byte)255);
+            }
+
+            metadata.Palette = entries;
+        }
+
         return new Image(configuration, [new ImageFrame(pixels)], metadata);
     }
 

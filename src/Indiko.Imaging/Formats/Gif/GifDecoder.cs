@@ -17,6 +17,7 @@ internal sealed class GifDecoder
 
     private readonly LoadOptions _options;
     private readonly ImageMetadata _metadata = new();
+    private readonly GifMetadata _gif = new();
 
     private GifDecoder(LoadOptions options)
     {
@@ -33,6 +34,7 @@ internal sealed class GifDecoder
         public int Disposal;
         public int DelayCentiseconds;
         public int MinCodeSize;
+        public int LocalEntries;
 
         /// <summary>Offset of the first sub-block of image data.</summary>
         public int DataStart;
@@ -62,11 +64,26 @@ internal sealed class GifDecoder
             global = ReadPalette(file, ref offset, packed & 7);
         }
 
+        _gif.BackgroundColorIndex = file[11];
+        _gif.PixelAspectRatio = file[12];
+        _metadata.SetFormatMetadata(_gif);
+
         var frames = ParseBlocks(file, offset, global, strict);
         if (frames.Count == 0)
         {
             throw new InvalidImageContentException("The GIF contains no image.");
         }
+
+        if (global is not null)
+        {
+            var entries = 2 << (packed & 7);
+            _metadata.Palette = ToRgba(global, entries, frames[0].LocalEntries == 0 ? frames[0].Transparent : -1);
+            _metadata.BackgroundColor = file[11] < entries ? Unpack(global[file[11]]) : null;
+        }
+
+        var local = frames.TrueForAll(f => f.LocalEntries > 0);
+        _gif.ColorTableMode = local ? GifColorTableMode.Local : GifColorTableMode.Global;
+        _metadata.ColorTableMode = local ? ColorTableMode.Local : ColorTableMode.Global;
 
         if (width == 0 || height == 0)
         {
@@ -100,6 +117,56 @@ internal sealed class GifDecoder
 
         offset += entries * 3;
         return palette;
+    }
+
+    private static Rgba8 Unpack(uint packed) => BitConverter.IsLittleEndian
+        ? new Rgba8((byte)packed, (byte)(packed >> 8), (byte)(packed >> 16), 255)
+        : new Rgba8((byte)(packed >> 24), (byte)(packed >> 16), (byte)(packed >> 8), 255);
+
+    /// <summary>A colour table as RGBA, the transparent index (if any) with alpha 0.</summary>
+    private static Rgba8[] ToRgba(uint[] palette, int entries, int transparent)
+    {
+        var result = new Rgba8[entries];
+        for (var i = 0; i < entries; i++)
+        {
+            result[i] = Unpack(palette[i]);
+        }
+
+        if ((uint)transparent < (uint)entries)
+        {
+            result[transparent] = result[transparent] with { A = 0 };
+        }
+
+        return result;
+    }
+
+    /// <summary>The frame's timing, disposal, stored rectangle and local table, as the file stated them.</summary>
+    private static FrameMetadata Describe(FrameInfo info, int width, int height)
+    {
+        var metadata = new FrameMetadata
+        {
+            Duration = TimeSpan.FromMilliseconds(info.DelayCentiseconds * 10.0),
+            BlendMode = FrameBlendMode.Over,
+            Disposal = info.Disposal switch
+            {
+                2 => FrameDisposal.Background,
+                3 => FrameDisposal.Previous,
+                _ => FrameDisposal.None,
+            },
+            EncodedBounds = info.Left == 0 && info.Top == 0 && info.Width == width && info.Height == height
+                ? null
+                : new Processing.Rectangle(info.Left, info.Top, info.Width, info.Height),
+            Palette = info.LocalEntries > 0 ? ToRgba(info.Palette, info.LocalEntries, info.Transparent) : null,
+        };
+        metadata.SetFormatMetadata(new GifFrameMetadata
+        {
+            DisposalMethod = (byte)info.Disposal,
+            TransparencyIndex = info.Transparent >= 0 ? (byte)info.Transparent : null,
+            DelayCentiseconds = (ushort)info.DelayCentiseconds,
+            HasLocalColorTable = info.LocalEntries > 0,
+            Interlaced = info.Interlaced,
+        });
+        return metadata;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -177,6 +244,9 @@ internal sealed class GifDecoder
                     case 0xFF:
                         ReadApplication(file, start, offset);
                         break;
+                    case 0xFE when !_options.SkipMetadata:
+                        ReadComment(file, start, offset);
+                        break;
                     case 0x01:
                         // A plain text extension is a graphic rendering block: it consumes the control.
                         disposal = 0;
@@ -224,6 +294,7 @@ internal sealed class GifDecoder
             if ((descriptor[8] & 0x80) != 0)
             {
                 frame.Palette = ReadPalette(file, ref offset, descriptor[8] & 7);
+                frame.LocalEntries = 2 << (descriptor[8] & 7);
             }
             else if (global is not null)
             {
@@ -287,6 +358,21 @@ internal sealed class GifDecoder
 
         offset = file.Length;
         return false;
+    }
+
+    /// <summary>A comment extension: its sub-blocks joined, as text.</summary>
+    private void ReadComment(ReadOnlySpan<byte> file, int start, int end)
+    {
+        var text = new List<byte>();
+        var p = start;
+        while (p < end && file[p] != 0 && text.Count <= _options.MaxAncillaryBytes)
+        {
+            var size = file[p];
+            text.AddRange(file.Slice(p + 1, Math.Min(size, end - p - 1)));
+            p += 1 + size;
+        }
+
+        _gif.Comments.Add(System.Text.Encoding.Latin1.GetString([.. text]));
     }
 
     /// <summary>Loop count (NETSCAPE2.0 / ANIMEXTS1.0) and XMP ("XMP DataXMP").</summary>
@@ -395,7 +481,7 @@ internal sealed class GifDecoder
                         CheckStatus(statuses[i], info, written[i], batchStart + i);
                         var available = written[i];
                         var output = DrawFrame(previous, previousInfo, ref saved, info, indices[i], _ => available, parallel: true, width, height);
-                        outputs.Add(new ImageFrame(output, new FrameMetadata { Duration = TimeSpan.FromMilliseconds(info.DelayCentiseconds * 10.0) }));
+                        outputs.Add(new ImageFrame(output, Describe(info, width, height)));
                         previous = output;
                         previousInfo = info;
                     }
@@ -475,7 +561,7 @@ internal sealed class GifDecoder
             }
 
             var output = DrawFrame(previous, previousInfo, ref saved, info, indices, Wait, parallel: false, width, height);
-            outputs.Add(new ImageFrame(output, new FrameMetadata { Duration = TimeSpan.FromMilliseconds(info.DelayCentiseconds * 10.0) }));
+            outputs.Add(new ImageFrame(output, Describe(info, width, height)));
             worker.GetAwaiter().GetResult();
             CheckStatus(status, info, progress[32], index);
             return output;

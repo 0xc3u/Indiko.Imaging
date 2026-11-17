@@ -15,6 +15,8 @@ internal sealed class PngDecoder
     private PngHeader _header;
     private byte[]? _palette; // RGBA per entry
     private byte[]? _transparency; // raw tRNS payload
+    private int _paletteCount;
+    private byte[]? _background; // raw bKGD payload
     private readonly ImageMetadata _metadata = new();
 
     private PngDecoder(LoadOptions options, ImageFormat format)
@@ -30,6 +32,7 @@ internal sealed class PngDecoder
     {
         public required int Width, Height, X, Y;
         public required TimeSpan Delay;
+        public required ushort DelayNumerator, DelayDenominator;
         public required byte Dispose, Blend;
         public List<ReadOnlyMemory<byte>> Data { get; } = [];
     }
@@ -74,6 +77,13 @@ internal sealed class PngDecoder
             {
                 case PngChunk.Ihdr:
                     _header = PngHeader.Parse(body.Span);
+                    var png = PngFormat.FormatMetadata(_metadata);
+                    png.ColorType = (PngColorType)_header.ColorType;
+                    png.BitDepth = _header.BitDepth;
+                    png.Interlaced = _header.Interlaced;
+                    break;
+                case PngChunk.Bkgd:
+                    _background = body.ToArray();
                     break;
                 case PngChunk.Plte:
                     ReadPalette(body.Span);
@@ -110,6 +120,8 @@ internal sealed class PngDecoder
                         X = (int)BinaryPrimitives.ReadUInt32BigEndian(b[12..]),
                         Y = (int)BinaryPrimitives.ReadUInt32BigEndian(b[16..]),
                         Delay = TimeSpan.FromSeconds(numerator / (double)(denominator == 0 ? 100 : denominator)),
+                        DelayNumerator = numerator,
+                        DelayDenominator = denominator,
                         Dispose = b[24],
                         Blend = b[25],
                     };
@@ -159,6 +171,33 @@ internal sealed class PngDecoder
                     _palette[i * 4 + 3] = alpha[i];
                 }
             }
+
+            var palette = new Rgba8[_paletteCount];
+            for (var i = 0; i < palette.Length; i++)
+            {
+                palette[i] = new Rgba8(_palette[i * 4], _palette[i * 4 + 1], _palette[i * 4 + 2], _palette[i * 4 + 3]);
+            }
+
+            _metadata.Palette = palette;
+        }
+        else if (_transparency is { } key)
+        {
+            // tRNS of grey (one sample) or RGB (three samples), each two bytes.
+            if (_header.ColorType == 0 && key.Length >= 2)
+            {
+                var g = BinaryPrimitives.ReadUInt16BigEndian(key);
+                PngFormat.FormatMetadata(_metadata).TransparentColor = (g, g, g);
+            }
+            else if (_header.ColorType == 2 && key.Length >= 6)
+            {
+                PngFormat.FormatMetadata(_metadata).TransparentColor = (
+                    BinaryPrimitives.ReadUInt16BigEndian(key), BinaryPrimitives.ReadUInt16BigEndian(key.AsSpan(2)), BinaryPrimitives.ReadUInt16BigEndian(key.AsSpan(4)));
+            }
+        }
+
+        if (_background is { } background && !_options.SkipMetadata)
+        {
+            _metadata.BackgroundColor = Background(background);
         }
 
         var storage = StorageFormat();
@@ -183,9 +222,39 @@ internal sealed class PngDecoder
         return image;
     }
 
+    /// <summary>The bKGD colour (PNG 11.3.2.1) as 8-bit RGBA, or null when it does not fit the image.</summary>
+    private Rgba8? Background(byte[] data)
+    {
+        byte Scale(ushort sample) => _header.BitDepth switch
+        {
+            16 => (byte)(sample >> 8),
+            8 => (byte)sample,
+            var d => (byte)(Math.Min(sample, (1 << d) - 1) * 255 / ((1 << d) - 1)),
+        };
+
+        switch (_header.ColorType)
+        {
+            case 3 when data.Length >= 1 && _palette is not null && data[0] < _paletteCount:
+                var i = data[0] * 4;
+                return new Rgba8(_palette[i], _palette[i + 1], _palette[i + 2], 255);
+            case 0 or 4 when data.Length >= 2:
+                var g = Scale(BinaryPrimitives.ReadUInt16BigEndian(data));
+                return new Rgba8(g, g, g, 255);
+            case 2 or 6 when data.Length >= 6:
+                return new Rgba8(
+                    Scale(BinaryPrimitives.ReadUInt16BigEndian(data)),
+                    Scale(BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(2))),
+                    Scale(BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(4))),
+                    255);
+            default:
+                return null;
+        }
+    }
+
     private void ReadPalette(ReadOnlySpan<byte> body)
     {
         var entries = Math.Min(256, body.Length / 3);
+        _paletteCount = entries;
         _palette = new byte[256 * 4];
         for (var i = 0; i < entries; i++)
         {
@@ -585,7 +654,7 @@ internal sealed class PngDecoder
         // Work in RGBA throughout; the root frame converts once.
         var rootRgba = image.Format == canvasFormat ? null : image.ConvertTo(canvasFormat);
         var canvas = PixelBuffer.Allocate(configuration.Allocator, width, height, canvasFormat, clear: true);
-        var outputs = new List<(PixelBuffer Pixels, TimeSpan Delay)>();
+        var outputs = new List<(PixelBuffer Pixels, AnimationFrame Frame)>();
         try
         {
             var limit = Math.Min(frames.Count, _options.MaxFrames);
@@ -619,7 +688,7 @@ internal sealed class PngDecoder
                 }
 
                 var copy = canvas.Clone(configuration.Allocator);
-                outputs.Add((copy, frame.Delay));
+                outputs.Add((copy, frame));
 
                 if (frame.Dispose == 1)
                 {
@@ -651,11 +720,30 @@ internal sealed class PngDecoder
         var root = frameList.Root;
         root.Pixels.Dispose();
         root.Pixels = outputs[0].Pixels;
-        root.Metadata.Duration = outputs[0].Delay;
+        Describe(root.Metadata, outputs[0].Frame, width, height);
         for (var i = 1; i < outputs.Count; i++)
         {
-            frameList.Add(outputs[i].Pixels, new FrameMetadata { Duration = outputs[i].Delay });
+            var metadata = new FrameMetadata();
+            Describe(metadata, outputs[i].Frame, width, height);
+            frameList.Add(outputs[i].Pixels, metadata);
         }
+    }
+
+    /// <summary>The frame's timing, disposal, blending and rectangle, as the file stated them.</summary>
+    private static void Describe(FrameMetadata metadata, AnimationFrame frame, int width, int height)
+    {
+        metadata.Duration = frame.Delay;
+        metadata.Disposal = frame.Dispose switch
+        {
+            1 => FrameDisposal.Background,
+            2 => FrameDisposal.Previous,
+            _ => FrameDisposal.None,
+        };
+        metadata.BlendMode = frame.Blend == 1 ? FrameBlendMode.Over : FrameBlendMode.Source;
+        metadata.EncodedBounds = frame.X == 0 && frame.Y == 0 && frame.Width == width && frame.Height == height
+            ? null
+            : new Processing.Rectangle(frame.X, frame.Y, frame.Width, frame.Height);
+        metadata.SetFormatMetadata(new PngFrameMetadata { DelayNumerator = frame.DelayNumerator, DelayDenominator = frame.DelayDenominator });
     }
 
     private void DecodeIntoCanvas(AnimationFrame frame, PixelBuffer canvas, PixelFormat canvasFormat)
@@ -815,5 +903,5 @@ internal static class PngChunk
     public const uint Ihdr = 0x49484452, Plte = 0x504C5445, Idat = 0x49444154, Iend = 0x49454E44, Trns = 0x74524E53;
     public const uint Actl = 0x6163544C, Fctl = 0x6663544C, Fdat = 0x66644154;
     public const uint Phys = 0x70485973, Exif = 0x65584966, Iccp = 0x69434350, Itxt = 0x69545874, Text = 0x74455874, Ztxt = 0x7A545874;
-    public const uint Gama = 0x67414D41, Chrm = 0x6348524D, Srgb = 0x73524742, Cicp = 0x63494350;
+    public const uint Gama = 0x67414D41, Chrm = 0x6348524D, Srgb = 0x73524742, Cicp = 0x63494350, Bkgd = 0x624B4744;
 }

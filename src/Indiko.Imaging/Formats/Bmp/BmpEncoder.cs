@@ -46,8 +46,11 @@ public sealed class BmpEncoder : ImageEncoder
     /// <summary>Whether a 32-bit bitmap keeps the image's alpha. When not, it is written opaque.</summary>
     public bool KeepTransparency { get; init; } = true;
 
-    /// <summary>The layout of 16-bit pixels.</summary>
-    public BmpSixteenBitLayout SixteenBitLayout { get; init; } = BmpSixteenBitLayout.Rgb555;
+    /// <summary>The layout of 16-bit pixels. Default: the metadata's masks, otherwise RGB555.</summary>
+    public BmpSixteenBitLayout SixteenBitLayout { get => _sixteenBitLayout ?? BmpSixteenBitLayout.Rgb555; init => _sixteenBitLayout = value; }
+
+    private readonly BmpSixteenBitLayout? _sixteenBitLayout;
+    private readonly bool? _topDown;
 
     /// <summary>
     /// The quantiser for 1- to 8-bit bitmaps. Its palette must fit the depth. Null uses a
@@ -56,12 +59,23 @@ public sealed class BmpEncoder : ImageEncoder
     /// </summary>
     public ColorQuantizer? Quantizer { get; init; }
 
-    /// <summary>Store rows top to bottom (negative height) instead of the usual bottom to top.</summary>
-    public bool TopDown { get; init; }
+    /// <summary>Store rows top to bottom (negative height) instead of the usual bottom to top. Default: as the metadata says.</summary>
+    public bool TopDown { get => _topDown ?? false; init => _topDown = value; }
 
     /// <inheritdoc/>
     protected override void EncodeCore(Image image, Stream destination)
     {
+        if (BitsPerPixel is null || _sixteenBitLayout is null || _topDown is null || Quantizer is null)
+        {
+            // The settings the metadata gives, in an encoder of their own so that this one stays shareable.
+            var resolved = Resolve(image);
+            if (resolved is not null)
+            {
+                resolved.EncodeCore(image, destination);
+                return;
+            }
+        }
+
         var bits = BitsPerPixel ?? (KeepTransparency && image.Format.HasAlpha ? 32 : 24);
         if (bits is not (1 or 2 or 4 or 8 or 16 or 24 or 32))
         {
@@ -75,6 +89,64 @@ public sealed class BmpEncoder : ImageEncoder
         {
             destination.Write(plan.Icc);
         }
+    }
+
+    /// <summary>
+    /// An encoder with the settings <see cref="BmpMetadata"/> and the palette give where the image
+    /// fits them, or null when the metadata changes nothing.
+    /// </summary>
+    private BmpEncoder? Resolve(Image image)
+    {
+        var bmp = image.Metadata.GetFormatMetadata<BmpMetadata>();
+        var palette = image.Metadata.Palette;
+        var format = image.Format;
+        var bits = BitsPerPixel;
+        var quantizer = Quantizer;
+        var reusable = palette is { Length: > 0 and <= 256 } && EncodingDefaults.IsOpaque(palette) && EncodingDefaults.FitsPalette(image, palette);
+        if (bits is null)
+        {
+            var wanted = bmp?.BitsPerPixel;
+            if (wanted is <= 8 && reusable && palette!.Length <= 1 << wanted.Value)
+            {
+                bits = wanted;
+            }
+            else if (wanted is null && reusable && format.IsColor)
+            {
+                // A palette from another format the image still fits: the smallest depth that holds it.
+                bits = palette!.Length <= 2 ? 1 : palette.Length <= 4 ? 2 : palette.Length <= 16 ? 4 : 8;
+            }
+            else if (wanted is 16 or 24 || (wanted == 32 && !(KeepTransparency && format.HasAlpha)))
+            {
+                bits = format.HasAlpha && KeepTransparency ? 32 : wanted;
+            }
+        }
+
+        if (quantizer is null && reusable && bits is <= 8)
+        {
+            quantizer = EncodingDefaults.ExactPalette(palette!);
+        }
+
+        var layout = _sixteenBitLayout ?? bmp?.Masks switch
+        {
+            { Red: 0xF800, Green: 0x07E0, Blue: 0x001F } => BmpSixteenBitLayout.Rgb565,
+            { Alpha: 0x8000 } => BmpSixteenBitLayout.Argb1555,
+            _ => BmpSixteenBitLayout.Rgb555,
+        };
+        var topDown = _topDown ?? bmp?.TopDown ?? false;
+        if (bits == BitsPerPixel && quantizer == Quantizer && layout == SixteenBitLayout && topDown == TopDown)
+        {
+            return null;
+        }
+
+        return new BmpEncoder
+        {
+            BitsPerPixel = bits ?? (KeepTransparency && format.HasAlpha ? 32 : 24),
+            KeepTransparency = KeepTransparency,
+            SixteenBitLayout = layout,
+            Quantizer = quantizer,
+            TopDown = topDown,
+            SkipMetadata = SkipMetadata,
+        };
     }
 
     /// <summary>

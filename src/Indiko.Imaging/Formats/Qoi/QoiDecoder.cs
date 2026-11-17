@@ -87,7 +87,9 @@ internal static class QoiDecoder
             throw;
         }
 
-        return new Image(configuration, [new ImageFrame(pixels)], new ImageMetadata { SourceFormat = format });
+        var metadata = new ImageMetadata { SourceFormat = format };
+        metadata.SetFormatMetadata(new QoiMetadata { Channels = rgba ? QoiChannels.Rgba : QoiChannels.Rgb, ColorSpace = (QoiColorSpace)data[13] });
+        return new Image(configuration, [new ImageFrame(pixels)], metadata);
     }
 
     /// <summary>Decode every pixel. Returns the number of complete rows; the rest are blank.</summary>

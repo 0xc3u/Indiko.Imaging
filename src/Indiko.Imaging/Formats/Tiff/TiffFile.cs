@@ -125,7 +125,8 @@ public sealed class TiffFile : IDisposable
         var pixels = TiffDecoder.DecodePage(_reader, page, _source.GetAllMemory(), _options);
         var metadata = _options.SkipMetadata ? new ImageMetadata() : TiffDecoder.ReadMetadata(page.Ifd, _options);
         metadata.SourceFormat = ImageFormats.Tiff;
-        return new Image(_options.Configuration, [new ImageFrame(pixels)], metadata);
+        TiffDecoder.Describe(metadata, page, _reader);
+        return new Image(_options.Configuration, [new ImageFrame(pixels, TiffDecoder.Describe(page))], metadata);
     }
 
     /// <inheritdoc/>

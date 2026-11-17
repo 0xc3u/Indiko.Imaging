@@ -70,16 +70,29 @@ public enum TiffPhotometric
 /// Writes TIFF 6.0. Every frame of an image becomes a page; <see cref="EncodePages"/> writes
 /// images of different sizes as the pages of one file. Strips are compressed in parallel.
 /// </summary>
+/// <remarks>
+/// Settings not set explicitly follow each frame's <see cref="TiffFrameMetadata"/> where the
+/// pixels still fit it: its compression (CCITT only for a page that is still black and white,
+/// JPEG only for 8-bit pixels without alpha), predictor, grey or RGB interpretation, a grey depth
+/// below 8 bits when the samples still have that few levels, and a palette when every pixel is
+/// still in the frame's or the image's palette (<see cref="FrameMetadata.Palette"/>,
+/// <see cref="ImageMetadata.Palette"/>), which is then written unquantised. An image from another
+/// format with an opaque palette it still fits is written as a palette page too.
+/// </remarks>
 public sealed class TiffEncoder : ImageEncoder
 {
+    private readonly TiffCompression? _compression;
+    private readonly TiffPredictor? _predictor;
+    private readonly ColorQuantizer? _quantizer;
+
     /// <inheritdoc/>
     public override ImageFormat Format => ImageFormats.Tiff;
 
-    /// <summary>The compression.</summary>
-    public TiffCompression Compression { get; init; } = TiffCompression.Lzw;
+    /// <summary>The compression. Default: the frame's metadata's, otherwise LZW.</summary>
+    public TiffCompression Compression { get => _compression ?? TiffCompression.Lzw; init => _compression = value; }
 
-    /// <summary>The predictor, for <see cref="TiffCompression.Lzw"/> and <see cref="TiffCompression.Deflate"/>.</summary>
-    public TiffPredictor Predictor { get; init; }
+    /// <summary>The predictor, for <see cref="TiffCompression.Lzw"/> and <see cref="TiffCompression.Deflate"/>. Default: the frame's metadata's, otherwise none.</summary>
+    public TiffPredictor Predictor { get => _predictor ?? TiffPredictor.None; init => _predictor = value; }
 
     /// <summary>zlib level 0 (store) to 9 (smallest), for <see cref="TiffCompression.Deflate"/>.</summary>
     public int CompressionLevel { get; init; } = 6;
@@ -94,11 +107,13 @@ public sealed class TiffEncoder : ImageEncoder
     /// <summary>Write 32-bit IEEE floating-point samples (grey or RGB, with alpha when the image has it). Overrides <see cref="BitsPerPixel"/>.</summary>
     public bool FloatingPoint { get; init; }
 
-    /// <summary>The photometric interpretation; null chooses by the image and the other settings.</summary>
+    /// <summary>The photometric interpretation; null takes the metadata's where the image fits it, and otherwise chooses by the image and the other settings.</summary>
     public TiffPhotometric? Photometric { get; init; }
 
-    /// <summary>The quantiser for <see cref="TiffPhotometric.Palette"/>.</summary>
-    public ColorQuantizer Quantizer { get; init; } = new WuQuantizer();
+    /// <summary>The quantiser for <see cref="TiffPhotometric.Palette"/>. Default: the metadata's palette when the pixels fit it, otherwise a <see cref="WuQuantizer"/>.</summary>
+    public ColorQuantizer Quantizer { get => _quantizer ?? DefaultQuantizer; init => _quantizer = value; }
+
+    private static readonly WuQuantizer DefaultQuantizer = new();
 
     /// <summary>Quality 1–100 for <see cref="TiffCompression.Jpeg"/>.</summary>
     public int JpegQuality { get; init; } = 75;
@@ -125,8 +140,75 @@ public sealed class TiffEncoder : ImageEncoder
         for (var i = 0; i < list.Count; i++)
         {
             var (image, frame, first) = list[i];
-            position = WritePage(image, frame, first, i, list.Count, destination, position);
+            position = For(image, frame).WritePage(image, frame, first, i, list.Count, destination, position);
         }
+    }
+
+    /// <summary>
+    /// The encoder for one page: this one when every setting is explicit, otherwise one with the
+    /// settings the frame's metadata gives where the pixels still fit them.
+    /// </summary>
+    private TiffEncoder For(Image image, ImageFrame frame)
+    {
+        if (_compression is not null && _predictor is not null && Photometric is not null && _quantizer is not null)
+        {
+            return this;
+        }
+
+        var tiff = frame.Metadata.GetFormatMetadata<TiffFrameMetadata>();
+        var pixels = frame.Pixels;
+        var format = pixels.Format;
+        var compression = _compression ?? tiff?.Compression switch
+        {
+            TiffCompression.Jpeg when format.Component == ComponentType.U8 && !format.HasAlpha => TiffCompression.Jpeg,
+            TiffCompression.CcittT4 or TiffCompression.CcittT6 when EncodingDefaults.FitsGrayDepth(pixels, 1) => tiff.Compression.Value,
+            TiffCompression.None or TiffCompression.Lzw or TiffCompression.PackBits or TiffCompression.Deflate => tiff.Compression.Value,
+            _ => TiffCompression.Lzw,
+        };
+        var predictor = _predictor ?? tiff?.Predictor ?? TiffPredictor.None;
+
+        var photometric = Photometric;
+        var bits = BitsPerPixel;
+        var quantizer = _quantizer;
+        var palette = frame.Metadata.Palette ?? image.Metadata.Palette;
+        var ccitt = compression is TiffCompression.CcittT4 or TiffCompression.CcittT6;
+        if (photometric is null && !ccitt && compression != TiffCompression.Jpeg)
+        {
+            switch (tiff?.Photometric)
+            {
+                case TiffPhotometric.WhiteIsZero or TiffPhotometric.BlackIsZero when !format.IsColor && !format.HasAlpha:
+                    photometric = tiff.Photometric;
+                    if (bits is null && tiff.SamplesPerPixel == 1 && tiff.BitsPerSample is 1 or 4 && EncodingDefaults.FitsGrayDepth(pixels, tiff.BitsPerSample))
+                    {
+                        bits = tiff.BitsPerSample;
+                    }
+
+                    break;
+                case TiffPhotometric.Rgb when format.IsColor:
+                    photometric = TiffPhotometric.Rgb;
+                    break;
+                case TiffPhotometric.Palette or null when palette is { Length: > 0 and <= 256 } && EncodingDefaults.IsOpaque(palette)
+                    && (tiff is not null || format.IsColor) && EncodingDefaults.FitsPalette(pixels, palette):
+                    photometric = TiffPhotometric.Palette;
+                    quantizer ??= EncodingDefaults.ExactPalette(palette);
+                    bits ??= palette.Length <= 2 ? 1 : palette.Length <= 16 ? 4 : 8;
+                    break;
+            }
+        }
+
+        return new TiffEncoder
+        {
+            Compression = compression,
+            Predictor = predictor,
+            CompressionLevel = CompressionLevel,
+            BitsPerPixel = bits,
+            FloatingPoint = FloatingPoint,
+            Photometric = photometric,
+            Quantizer = quantizer ?? DefaultQuantizer,
+            JpegQuality = JpegQuality,
+            RowsPerStrip = RowsPerStrip,
+            SkipMetadata = SkipMetadata,
+        };
     }
 
     // ---------------- layout ----------------
@@ -388,7 +470,7 @@ public sealed class TiffEncoder : ImageEncoder
 
         if (!SkipMetadata)
         {
-            AddMetadata(ifd, image.Metadata, first);
+            AddMetadata(ifd, image.Metadata, first, frame.Width, frame.Height);
         }
 
         // Offsets are LONGs whatever their values, so the size is known before they are.
@@ -425,7 +507,7 @@ public sealed class TiffEncoder : ImageEncoder
         return end;
     }
 
-    private static void AddMetadata(TiffIfdBuilder ifd, ImageMetadata metadata, bool first)
+    private static void AddMetadata(TiffIfdBuilder ifd, ImageMetadata metadata, bool first, int width, int height)
     {
         var resolution = metadata.Resolution;
         var (x, y, unit) = resolution.Unit switch
@@ -464,7 +546,7 @@ public sealed class TiffEncoder : ImageEncoder
 
         if (metadata.Exif is { Length: > 8 } exif)
         {
-            TiffExif.Merge(exif, ifd, int.MaxValue);
+            TiffExif.Merge(EncodingDefaults.Exif(exif, width, height), ifd, int.MaxValue);
         }
     }
 

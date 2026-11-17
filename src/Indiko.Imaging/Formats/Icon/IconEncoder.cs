@@ -23,8 +23,16 @@ public enum IconCompression
 /// Writes Windows icons. <see cref="ImageEncoder.Encode"/> writes one image, or one per size of
 /// <see cref="Sizes"/>; <see cref="Encode(IReadOnlyList{Image}, Stream)"/> writes several.
 /// </summary>
+/// <remarks>
+/// For an image read from an icon or cursor, settings not set explicitly follow its
+/// <see cref="IconMetadata"/>: the sizes of the file's entries (when they are all square), their
+/// storage (all PNG or all bitmaps), and the depth of their bitmaps when it is 24 or 32 bits.
+/// </remarks>
 public sealed class IconEncoder : ImageEncoder
 {
+    private readonly IconCompression? _compression;
+    private readonly int? _bitsPerPixel;
+
     /// <summary>The sizes Windows commonly asks for: 16, 24, 32, 48, 64, 128 and 256.</summary>
     public static IReadOnlyList<int> StandardSizes { get; } = [16, 24, 32, 48, 64, 128, 256];
 
@@ -38,11 +46,11 @@ public sealed class IconEncoder : ImageEncoder
     /// </summary>
     public IReadOnlyList<int>? Sizes { get; init; }
 
-    /// <summary>How each image is stored.</summary>
-    public IconCompression Compression { get; init; } = IconCompression.Auto;
+    /// <summary>How each image is stored. Default: as the metadata's entries were, otherwise <see cref="IconCompression.Auto"/>.</summary>
+    public IconCompression Compression { get => _compression ?? IconCompression.Auto; init => _compression = value; }
 
-    /// <summary>Bits per pixel of images stored as bitmaps: 1, 4, 8, 24 or 32. Only 32 keeps partial transparency.</summary>
-    public int BitsPerPixel { get; init; } = 32;
+    /// <summary>Bits per pixel of images stored as bitmaps: 1, 4, 8, 24 or 32. Only 32 keeps partial transparency. Default 32, or the metadata's 24.</summary>
+    public int BitsPerPixel { get => _bitsPerPixel ?? 32; init => _bitsPerPixel = value; }
 
     /// <summary>The quantiser for 1- to 8-bit images; null uses a Wu quantiser with as many colours as the depth holds.</summary>
     public ColorQuantizer? Quantizer { get; init; }
@@ -56,8 +64,11 @@ public sealed class IconEncoder : ImageEncoder
     }
 
     /// <inheritdoc/>
-    protected override void EncodeCore(Image image, Stream destination) =>
-        IconWriter.Write(destination, [image], Sizes, Compression, BitsPerPixel, Quantizer, cursor: false, default);
+    protected override void EncodeCore(Image image, Stream destination)
+    {
+        var (sizes, compression, bits) = IconWriter.Defaults(image, Sizes, _compression, _bitsPerPixel);
+        IconWriter.Write(destination, [image], sizes, compression, bits, Quantizer, cursor: false, default);
+    }
 }
 
 /// <summary>
@@ -66,20 +77,24 @@ public sealed class IconEncoder : ImageEncoder
 /// </summary>
 public sealed class CursorEncoder : ImageEncoder
 {
+    private readonly Point? _hotspot;
+    private readonly IconCompression? _compression;
+    private readonly int? _bitsPerPixel;
+
     /// <inheritdoc/>
     public override ImageFormat Format => ImageFormats.Cur;
 
-    /// <summary>The pointer's position within the image.</summary>
-    public Point Hotspot { get; init; }
+    /// <summary>The pointer's position within the image. Default: the hotspot of the metadata's entry of the image's size, otherwise (0, 0).</summary>
+    public Point Hotspot { get => _hotspot ?? default; init => _hotspot = value; }
 
     /// <summary>Square sizes to generate from the image, as <see cref="IconEncoder.Sizes"/>.</summary>
     public IReadOnlyList<int>? Sizes { get; init; }
 
-    /// <summary>How each image is stored.</summary>
-    public IconCompression Compression { get; init; } = IconCompression.Auto;
+    /// <summary>How each image is stored. Default: as the metadata's entries were, otherwise <see cref="IconCompression.Auto"/>.</summary>
+    public IconCompression Compression { get => _compression ?? IconCompression.Auto; init => _compression = value; }
 
-    /// <summary>Bits per pixel of images stored as bitmaps: 1, 4, 8, 24 or 32.</summary>
-    public int BitsPerPixel { get; init; } = 32;
+    /// <summary>Bits per pixel of images stored as bitmaps: 1, 4, 8, 24 or 32. Default 32, or the metadata's 24.</summary>
+    public int BitsPerPixel { get => _bitsPerPixel ?? 32; init => _bitsPerPixel = value; }
 
     /// <summary>The quantiser for 1- to 8-bit images.</summary>
     public ColorQuantizer? Quantizer { get; init; }
@@ -93,13 +108,43 @@ public sealed class CursorEncoder : ImageEncoder
     }
 
     /// <inheritdoc/>
-    protected override void EncodeCore(Image image, Stream destination) =>
-        IconWriter.Write(destination, [image], Sizes, Compression, BitsPerPixel, Quantizer, cursor: true, Hotspot);
+    protected override void EncodeCore(Image image, Stream destination)
+    {
+        var (sizes, compression, bits) = IconWriter.Defaults(image, Sizes, _compression, _bitsPerPixel);
+        var hotspot = _hotspot ?? image.Metadata.GetFormatMetadata<IconMetadata>()?.Entries
+            .Where(e => e.Width == image.Width && e.Height == image.Height)
+            .Select(e => (Point?)e.Hotspot)
+            .FirstOrDefault() ?? default;
+        IconWriter.Write(destination, [image], sizes, compression, bits, Quantizer, cursor: true, hotspot);
+    }
 }
 
 /// <summary>Writes the ICONDIR structure and its entries.</summary>
 internal static class IconWriter
 {
+    /// <summary>Sizes, storage and depth: the explicit settings, else what the image's icon metadata says.</summary>
+    public static (IReadOnlyList<int>? Sizes, IconCompression Compression, int Bits) Defaults(
+        Image image, IReadOnlyList<int>? sizes, IconCompression? compression, int? bits)
+    {
+        var icon = image.Metadata.GetFormatMetadata<IconMetadata>();
+        if (icon is not { Entries.Count: > 0 } || (sizes is not null && compression is not null && bits is not null))
+        {
+            return (sizes, compression ?? IconCompression.Auto, bits ?? 32);
+        }
+
+        var entries = icon.Entries;
+        if (sizes is null && entries.Count > 1 && entries.TrueForAll(e => e.Width == e.Height && e.Width is >= 1 and <= 256))
+        {
+            sizes = [.. entries.Select(e => e.Width).Distinct()];
+        }
+
+        compression ??= entries.TrueForAll(e => e.IsPng) ? IconCompression.Png
+            : entries.TrueForAll(e => !e.IsPng) ? IconCompression.Bitmap
+            : IconCompression.Auto;
+        bits ??= entries.Where(e => !e.IsPng).Select(e => e.BitsPerPixel).DefaultIfEmpty(32).Max() == 24 ? 24 : 32;
+        return (sizes, compression.Value, bits.Value);
+    }
+
     public static void Write(
         Stream destination, IReadOnlyList<Image> sources, IReadOnlyList<int>? sizes, IconCompression compression, int bits, ColorQuantizer? quantizer, bool cursor, Point hotspot)
     {
@@ -241,7 +286,7 @@ internal static class IconWriter
     private static byte[] EncodePng(Image image)
     {
         using var stream = new MemoryStream();
-        image.Save(stream, new PngEncoder { SkipMetadata = true });
+        image.Save(stream, new PngEncoder { SkipMetadata = true, ColorType = PngColorType.Rgba, Interlace = false });
         return stream.ToArray();
     }
 

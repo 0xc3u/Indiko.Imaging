@@ -38,12 +38,13 @@ public sealed class QoiEncoder : ImageEncoder
     /// <summary>The channel count to declare; by default chosen by whether the image has alpha.</summary>
     public QoiChannels Channels { get; init; } = QoiChannels.Auto;
 
+    private readonly QoiColorSpace? _colorSpace;
+
     /// <summary>
-    /// The colour-space byte to write; sRGB by default. Decoding does not keep it with the image:
-    /// to write a file back with the colour space it was read with, take it from the original
-    /// bytes with <see cref="ColorSpaceOf"/> and pass it here.
+    /// The colour-space byte to write. Default: the one the image was read with
+    /// (<see cref="QoiMetadata.ColorSpace"/>), otherwise sRGB.
     /// </summary>
-    public QoiColorSpace ColorSpace { get; init; } = QoiColorSpace.Srgb;
+    public QoiColorSpace ColorSpace { get => _colorSpace ?? QoiColorSpace.Srgb; init => _colorSpace = value; }
 
     /// <summary>The colour-space byte of an encoded QOI file, or null if the bytes do not start with a QOI header.</summary>
     /// <param name="encoded">At least the first 14 bytes of the file.</param>
@@ -56,14 +57,19 @@ public sealed class QoiEncoder : ImageEncoder
     /// <exception cref="InvalidOperationException">The colour space is not one QOI defines.</exception>
     protected override void EncodeCore(Image image, Stream destination)
     {
-        if (ColorSpace is not (QoiColorSpace.Srgb or QoiColorSpace.Linear))
+        var qoi = image.Metadata.GetFormatMetadata<QoiMetadata>();
+        var colorSpace = _colorSpace ?? qoi?.ColorSpace ?? QoiColorSpace.Srgb;
+        if (colorSpace is not (QoiColorSpace.Srgb or QoiColorSpace.Linear))
         {
-            throw new InvalidOperationException($"QOI defines colour spaces 0 and 1 only, not {(int)ColorSpace}.");
+            throw new InvalidOperationException($"QOI defines colour spaces 0 and 1 only, not {(int)colorSpace}.");
         }
 
         var width = image.Width;
         var height = image.Height;
-        var rgba = Channels == QoiChannels.Rgba || (Channels == QoiChannels.Auto && image.Format.HasAlpha);
+
+        // Automatic: RGBA for an image with alpha, and for one read from an RGBA file.
+        var rgba = Channels == QoiChannels.Rgba
+            || (Channels == QoiChannels.Auto && (image.Format.HasAlpha || qoi?.Channels == QoiChannels.Rgba));
 
         // Worst case: an RGBA op of five bytes for every pixel of a row.
         var rowWorst = width * 5;
@@ -76,7 +82,7 @@ public sealed class QoiEncoder : ImageEncoder
             BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan(4), (uint)width);
             BinaryPrimitives.WriteUInt32BigEndian(output.AsSpan(8), (uint)height);
             output[12] = rgba ? (byte)4 : (byte)3;
-            output[13] = (byte)ColorSpace;
+            output[13] = (byte)colorSpace;
             o = Qoi.HeaderSize;
 
             var state = new State();

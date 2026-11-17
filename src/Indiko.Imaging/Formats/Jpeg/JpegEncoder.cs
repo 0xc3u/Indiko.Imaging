@@ -42,22 +42,49 @@ public enum JpegColorType
 }
 
 /// <summary>Writes baseline or progressive JPEG (ITU-T T.81) with optimised Huffman tables.</summary>
+/// <remarks>
+/// Settings not set explicitly follow the image's metadata: the quality from
+/// <see cref="ImageMetadata.Quality"/> (a decoded JPEG's estimate, so that re-encoding keeps its
+/// quality), and colour type, subsampling and progression from <see cref="JpegMetadata"/>. Grey
+/// coding is taken from the metadata only for an image that is still grey.
+/// </remarks>
 public sealed class JpegEncoder : ImageEncoder
 {
+    private readonly int? _quality;
+    private readonly JpegColorType? _colorType;
+    private readonly JpegSubsampling? _subsampling;
+    private readonly bool? _progressive;
+
     /// <inheritdoc/>
     public override ImageFormat Format => ImageFormats.Jpeg;
 
-    /// <summary>Quality 1–100; scales the tables of T.81 Annex K as most encoders do.</summary>
-    public int Quality { get; init; } = 75;
+    /// <summary>Quality 1–100; scales the tables of T.81 Annex K as most encoders do. Default: the metadata's, otherwise 75.</summary>
+    public int Quality { get => _quality ?? 75; init => _quality = value; }
 
-    /// <summary>The colour model written.</summary>
-    public JpegColorType ColorType { get; init; } = JpegColorType.YCbCr;
+    /// <summary>The colour model written. Default: the metadata's, otherwise YCbCr.</summary>
+    public JpegColorType ColorType { get => _colorType ?? JpegColorType.YCbCr; init => _colorType = value; }
 
-    /// <summary>Chroma subsampling for <see cref="JpegColorType.YCbCr"/> and <see cref="JpegColorType.Ycck"/>.</summary>
-    public JpegSubsampling Subsampling { get; init; } = JpegSubsampling.Ratio420;
+    /// <summary>Chroma subsampling for <see cref="JpegColorType.YCbCr"/> and <see cref="JpegColorType.Ycck"/>. Default: the metadata's, otherwise 4:2:0.</summary>
+    public JpegSubsampling Subsampling { get => _subsampling ?? JpegSubsampling.Ratio420; init => _subsampling = value; }
 
-    /// <summary>Write a progressive JPEG (spectral selection).</summary>
-    public bool Progressive { get; init; }
+    /// <summary>Write a progressive JPEG (spectral selection). Default: as the metadata says, otherwise baseline.</summary>
+    public bool Progressive { get => _progressive ?? false; init => _progressive = value; }
+
+    /// <summary>The settings for one image: explicit, else from its metadata, else the defaults.</summary>
+    private readonly record struct Settings(int Quality, JpegColorType ColorType, JpegSubsampling Subsampling, bool Progressive);
+
+    private Settings Resolve(Image image)
+    {
+        var metadata = image.Metadata;
+        var jpeg = metadata.GetFormatMetadata<JpegMetadata>();
+        var color = _colorType
+            ?? (jpeg?.ColorType is { } c && (c != JpegColorType.Luminance || !image.Format.IsColor) ? c : JpegColorType.YCbCr);
+        return new Settings(
+            Math.Clamp(_quality ?? metadata.Quality ?? jpeg?.Quality ?? 75, 1, 100),
+            color,
+            _subsampling ?? jpeg?.Subsampling ?? JpegSubsampling.Ratio420,
+            _progressive ?? jpeg?.Progressive ?? false);
+    }
 
     /// <summary>
     /// Restart markers every this many MCU rows; they let the entropy coding run in parallel at a
@@ -65,7 +92,7 @@ public sealed class JpegEncoder : ImageEncoder
     /// </summary>
     public int RestartRows { get; init; }
 
-    private static readonly byte[] LumaBase =
+    internal static readonly byte[] LumaBase =
     [
         16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55,
         14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
@@ -73,7 +100,7 @@ public sealed class JpegEncoder : ImageEncoder
         49, 64, 78, 87, 103, 121, 120, 101, 72, 92, 95, 98, 112, 100, 103, 99,
     ];
 
-    private static readonly byte[] ChromaBase =
+    internal static readonly byte[] ChromaBase =
     [
         17, 18, 24, 47, 99, 99, 99, 99, 18, 21, 26, 66, 99, 99, 99, 99,
         24, 26, 56, 99, 99, 99, 99, 99, 47, 66, 99, 99, 99, 99, 99, 99,
@@ -99,8 +126,10 @@ public sealed class JpegEncoder : ImageEncoder
     protected override void EncodeCore(Image image, Stream destination)
     {
         var configuration = image.Configuration;
-        var color = ColorType;
-        var (components, quant) = Layout(color, image.Width, image.Height);
+        var settings = Resolve(image);
+        var color = settings.ColorType;
+        var progressive = settings.Progressive;
+        var (components, quant) = Layout(color, settings);
 
         var planes = new JpegPlanes(image, color, components, configuration);
         var coefficients = planes.Transform(quant, configuration);
@@ -114,9 +143,9 @@ public sealed class JpegEncoder : ImageEncoder
         var output = new JpegMarkerWriter(destination);
         output.Marker(0xD8);
         WriteHeaders(output, image, color, quant, components);
-        output.Segment(Progressive ? (byte)0xC2 : (byte)0xC0, Frame(image, components));
+        output.Segment(progressive ? (byte)0xC2 : (byte)0xC0, Frame(image, components));
 
-        var scans = Progressive ? ProgressiveScript(components.Length) : [new JpegScan([.. Enumerable.Range(0, components.Length)], 0, 63)];
+        var scans = progressive ? ProgressiveScript(components.Length) : [new JpegScan([.. Enumerable.Range(0, components.Length)], 0, 63)];
         var restartUnits = 0;
         foreach (var scan in scans)
         {
@@ -140,13 +169,11 @@ public sealed class JpegEncoder : ImageEncoder
         output.Marker(0xD9);
     }
 
-    private (JpegFrameComponent[] Components, ushort[][] Quant) Layout(JpegColorType color, int width, int height)
+    private static (JpegFrameComponent[] Components, ushort[][] Quant) Layout(JpegColorType color, Settings settings)
     {
-        _ = width;
-        _ = height;
-        var luma = ScaledTable(LumaBase, Quality);
-        var chroma = ScaledTable(ChromaBase, Quality);
-        var (h, v) = Subsampling switch
+        var luma = ScaledTable(LumaBase, settings.Quality);
+        var chroma = ScaledTable(ChromaBase, settings.Quality);
+        var (h, v) = settings.Subsampling switch
         {
             JpegSubsampling.Ratio444 => (1, 1),
             JpegSubsampling.Ratio422 => (2, 1),
@@ -206,14 +233,14 @@ public sealed class JpegEncoder : ImageEncoder
 
         if (!SkipMetadata)
         {
-            if (metadata.Exif is { Length: > 0 and <= 65527 } exif)
+            if (metadata.Exif is { Length: > 0 } exif && EncodingDefaults.Exif(exif, image.Width, image.Height) is { Length: <= 65527 } written)
             {
-                output.Segment(0xE1, [.. "Exif\0\0"u8, .. exif]);
+                output.Segment(0xE1, [.. "Exif\0\0"u8, .. written]);
             }
 
-            if (metadata.Xmp is { Length: > 0 and <= 65502 } xmp)
+            if (metadata.Xmp is { Length: > 0 } xmp)
             {
-                output.Segment(0xE1, [.. "http://ns.adobe.com/xap/1.0/\0"u8, .. xmp]);
+                WriteXmp(output, xmp);
             }
 
             if (metadata.Icc is { Length: > 0 } icc)
@@ -227,19 +254,15 @@ public sealed class JpegEncoder : ImageEncoder
                 }
             }
 
-            if (metadata.Iptc is { Length: > 0 and <= 65000 } iptc)
+            var jpeg = metadata.GetFormatMetadata<JpegMetadata>();
+            WritePhotoshop(output, metadata.Iptc, jpeg?.PhotoshopResources);
+            foreach (var comment in jpeg?.Comments ?? [])
             {
-                var resource = new List<byte>();
-                resource.AddRange("Photoshop 3.0\08BIM"u8.ToArray());
-                resource.AddRange([0x04, 0x04, 0, 0]);
-                resource.AddRange([(byte)(iptc.Length >> 24), (byte)(iptc.Length >> 16), (byte)(iptc.Length >> 8), (byte)iptc.Length]);
-                resource.AddRange(iptc);
-                if (iptc.Length % 2 == 1)
+                var text = System.Text.Encoding.Latin1.GetBytes(comment);
+                if (text.Length <= 65533)
                 {
-                    resource.Add(0);
+                    output.Segment(0xFE, text);
                 }
-
-                output.Segment(0xED, [.. resource]);
             }
         }
 
@@ -259,6 +282,71 @@ public sealed class JpegEncoder : ImageEncoder
             }
 
             output.Segment(0xDB, dqt);
+        }
+    }
+
+    /// <summary>XMP in APP1; a packet too large for one segment is split into a main packet and extended XMP (XMP part 3, 1.1.3.1).</summary>
+    private static void WriteXmp(JpegMarkerWriter output, byte[] xmp)
+    {
+        var standardId = "http://ns.adobe.com/xap/1.0/\0"u8;
+        if (xmp.Length <= Metadata.XmpProfile.MaxStandardPacket)
+        {
+            output.Segment(0xE1, [.. standardId, .. xmp]);
+            return;
+        }
+
+        if (Metadata.XmpProfile.Split(xmp) is not var (main, extended, guid))
+        {
+            return; // not XML: no way to split it, and too large for one segment
+        }
+
+        output.Segment(0xE1, [.. standardId, .. main]);
+        var header = new byte[35 + 32 + 8];
+        "http://ns.adobe.com/xmp/extension/\0"u8.CopyTo(header);
+        System.Text.Encoding.ASCII.GetBytes(guid, header.AsSpan(35));
+        BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(67), (uint)extended.Length);
+        for (var offset = 0; offset < extended.Length; offset += Metadata.XmpProfile.MaxExtendedChunk)
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(header.AsSpan(71), (uint)offset);
+            var part = extended.AsSpan(offset, Math.Min(Metadata.XmpProfile.MaxExtendedChunk, extended.Length - offset));
+            output.Segment(0xE1, [.. header, .. part]);
+        }
+    }
+
+    /// <summary>
+    /// APP13 "Photoshop 3.0": the image resources kept from the source, then the IPTC records as
+    /// resource 0x0404. Resources larger than one segment continue in further APP13 segments.
+    /// </summary>
+    private static void WritePhotoshop(JpegMarkerWriter output, byte[]? iptc, byte[]? resources)
+    {
+        if (iptc is not { Length: > 0 } && resources is not { Length: > 0 })
+        {
+            return;
+        }
+
+        using var blocks = new MemoryStream();
+        if (resources is { Length: > 0 })
+        {
+            blocks.Write(resources);
+        }
+
+        if (iptc is { Length: > 0 })
+        {
+            blocks.Write("8BIM"u8);
+            blocks.Write([0x04, 0x04, 0, 0]);
+            blocks.Write([(byte)(iptc.Length >> 24), (byte)(iptc.Length >> 16), (byte)(iptc.Length >> 8), (byte)iptc.Length]);
+            blocks.Write(iptc);
+            if (iptc.Length % 2 == 1)
+            {
+                blocks.WriteByte(0);
+            }
+        }
+
+        const int Chunk = 65533 - 14;
+        var all = blocks.GetBuffer().AsSpan(0, (int)blocks.Length);
+        for (var offset = 0; offset < all.Length; offset += Chunk)
+        {
+            output.Segment(0xED, [.. "Photoshop 3.0\0"u8, .. all.Slice(offset, Math.Min(Chunk, all.Length - offset))]);
         }
     }
 

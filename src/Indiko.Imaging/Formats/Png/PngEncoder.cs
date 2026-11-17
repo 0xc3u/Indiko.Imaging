@@ -59,13 +59,13 @@ public enum PngChunkFilter
     /// <summary>No pHYs.</summary>
     ExcludeResolution = 1,
 
-    /// <summary>No gAMA.</summary>
+    /// <summary>No gAMA, cHRM, sRGB or cICP.</summary>
     ExcludeGamma = 2,
 
     /// <summary>No eXIf.</summary>
     ExcludeExif = 4,
 
-    /// <summary>No iTXt (XMP).</summary>
+    /// <summary>No tEXt, zTXt or iTXt (text entries and XMP).</summary>
     ExcludeText = 8,
 
     /// <summary>No iCCP.</summary>
@@ -76,15 +76,25 @@ public enum PngChunkFilter
 }
 
 /// <summary>Writes PNG, and APNG for images with more than one frame.</summary>
+/// <remarks>
+/// Settings not set explicitly come from the image's <see cref="PngMetadata"/> where that keeps the
+/// pixels unchanged, then from the format-neutral metadata (a palette the image still fits, the
+/// background colour, cICP), then from the image itself. An animation keeps each frame's
+/// disposal and stored rectangle when the frames still agree with them, so a decoded APNG or GIF
+/// is written with its own frame structure; frames are written whole otherwise.
+/// </remarks>
 public sealed class PngEncoder : ImageEncoder
 {
+    private readonly bool? _interlace;
+    private readonly ColorQuantizer? _quantizer;
+
     /// <inheritdoc/>
     public override ImageFormat Format => ImageFormats.Png;
 
-    /// <summary>The colour type; null chooses by the image's storage.</summary>
+    /// <summary>The colour type; null takes it from the metadata where the image still fits it, and otherwise chooses by the image's storage.</summary>
     public PngColorType? ColorType { get; init; }
 
-    /// <summary>Bits per sample, 8 or 16 (1, 2, 4 or 8 for palettes); null chooses by the image.</summary>
+    /// <summary>Bits per sample, 8 or 16 (1, 2, 4 or 8 for palettes); null takes the metadata's where the samples fit, and otherwise chooses by the image.</summary>
     public int? BitDepth { get; init; }
 
     /// <summary>Row filtering.</summary>
@@ -93,20 +103,25 @@ public sealed class PngEncoder : ImageEncoder
     /// <summary>zlib level 0 (store) to 9 (smallest).</summary>
     public int CompressionLevel { get; init; } = 6;
 
-    /// <summary>Write Adam7-interlaced.</summary>
-    public bool Interlace { get; init; }
+    /// <summary>Write Adam7-interlaced. Not set, as the metadata says, and otherwise not.</summary>
+    public bool Interlace { get => _interlace ?? false; init => _interlace = value; }
 
-    /// <summary>A gAMA chunk with this gamma, or none.</summary>
+    /// <summary>A gAMA chunk with this gamma; null writes the metadata's, if any.</summary>
     public float? Gamma { get; init; }
 
     /// <summary>Chunks to leave out.</summary>
     public PngChunkFilter ChunkFilter { get; init; }
 
-    /// <summary>Text (XMP) longer than this many bytes is compressed.</summary>
+    /// <summary>Text (XMP and text entries) longer than this many bytes is compressed.</summary>
     public int TextCompressionThreshold { get; init; } = 1024;
 
-    /// <summary>The quantiser for <see cref="PngColorType.Palette"/>.</summary>
-    public ColorQuantizer Quantizer { get; init; } = new WuQuantizer();
+    /// <summary>
+    /// The quantiser for <see cref="PngColorType.Palette"/>. Not set, an image that still fits its
+    /// metadata's palette is mapped onto that palette exactly; otherwise a <see cref="WuQuantizer"/>.
+    /// </summary>
+    public ColorQuantizer Quantizer { get => _quantizer ?? DefaultQuantizer; init => _quantizer = value; }
+
+    private static readonly WuQuantizer DefaultQuantizer = new();
 
     /// <summary>
     /// For animations: how many times to play; 0 loops forever. Null takes
@@ -117,9 +132,11 @@ public sealed class PngEncoder : ImageEncoder
     /// <inheritdoc/>
     protected override void EncodeCore(Image image, Stream destination)
     {
-        var colorType = ColorType ?? Natural(image.Format);
-        var depth = BitDepth ?? (colorType == PngColorType.Palette ? 8 : image.Format.Component == ComponentType.U8 ? 8 : 16);
+        var metadata = image.Metadata;
+        var png = metadata.GetFormatMetadata<PngMetadata>();
+        var (colorType, depth, quantizer) = Choose(image, png);
         Validate(colorType, depth);
+        var interlace = _interlace ?? png?.Interlaced ?? false;
 
         var output = new ChunkWriter(destination);
         destination.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
@@ -128,7 +145,7 @@ public sealed class PngEncoder : ImageEncoder
         IndexedFrame? indexed = null;
         if (colorType == PngColorType.Palette)
         {
-            indexed = Quantizer.Quantize(image.Frames.Root.Pixels, image.Configuration);
+            indexed = quantizer.Quantize(image.Frames.Root.Pixels, image.Configuration);
             if (BitDepth is null)
             {
                 var n = indexed.Palette.Count;
@@ -141,7 +158,7 @@ public sealed class PngEncoder : ImageEncoder
         BinaryPrimitives.WriteUInt32BigEndian(ihdr[4..], (uint)image.Height);
         ihdr[8] = (byte)depth;
         ihdr[9] = (byte)colorType;
-        ihdr[12] = Interlace ? (byte)1 : (byte)0;
+        ihdr[12] = interlace ? (byte)1 : (byte)0;
         output.Write(PngChunk.Ihdr, ihdr);
 
         var animated = image.Frames.Count > 1;
@@ -155,7 +172,7 @@ public sealed class PngEncoder : ImageEncoder
 
         if (!SkipMetadata)
         {
-            WriteMetadata(output, image.Metadata);
+            WriteMetadata(output, image, png);
         }
 
         if (indexed is not null)
@@ -163,18 +180,25 @@ public sealed class PngEncoder : ImageEncoder
             WritePalette(output, indexed.Palette);
         }
 
+        if (!SkipMetadata && metadata.BackgroundColor is { } background)
+        {
+            WriteBackground(output, background, colorType, depth, indexed?.Palette);
+        }
+
+        var regions = animated ? Regions(image) : null;
         var sequence = 0u;
         for (var f = 0; f < image.Frames.Count; f++)
         {
             var frame = image.Frames[f];
+            var region = regions?[f].Region ?? new Rectangle(0, 0, image.Width, image.Height);
             if (animated)
             {
-                WriteFrameControl(output, ref sequence, image, frame);
+                WriteFrameControl(output, ref sequence, frame, region, regions![f].Disposal);
             }
 
             var frameIndexed = f == 0 ? indexed : indexed is null ? null
-                : Quantizer.Map(frame.Pixels, indexed.Palette, image.Configuration);
-            var raw = Filtered(image, frame, colorType, depth, frameIndexed);
+                : quantizer.Map(frame.Pixels, indexed.Palette, image.Configuration);
+            var raw = Filtered(image, frame, colorType, depth, frameIndexed, region, interlace);
             var compressed = ParallelZlib.Compress(raw, CompressionLevel, image.Configuration.MaxDegreeOfParallelism);
             WriteData(output, compressed, f == 0 ? null : (uint?)sequence);
             if (f > 0)
@@ -196,6 +220,60 @@ public sealed class PngEncoder : ImageEncoder
         _ => PngColorType.Rgba,
     };
 
+    /// <summary>
+    /// Colour type, depth and quantiser: the explicit settings, then what the metadata says where
+    /// the image still fits it, then the image's natural layout.
+    /// </summary>
+    private (PngColorType ColorType, int Depth, ColorQuantizer Quantizer) Choose(Image image, PngMetadata? png)
+    {
+        var format = image.Format;
+        var naturalDepth = format.Component == ComponentType.U8 ? 8 : 16;
+        var palette = image.Metadata.Palette;
+        var reuse = _quantizer is null && (ColorType is PngColorType.Palette || (ColorType is null && (png is null || png.ColorType == PngColorType.Palette)))
+            && palette is { Length: > 0 and <= 256 } && EncodingDefaults.FitsPalette(image, palette);
+        var quantizer = reuse ? EncodingDefaults.ExactPalette(palette!) : Quantizer;
+
+        if (ColorType is { } explicitType)
+        {
+            return (explicitType, BitDepth ?? (explicitType == PngColorType.Palette ? 8 : naturalDepth), quantizer);
+        }
+
+        if (reuse)
+        {
+            return (PngColorType.Palette, BitDepth ?? 8, quantizer);
+        }
+
+        var colorType = Natural(format);
+        if (png is not null && png.ColorType != PngColorType.Palette && Holds(png.ColorType, format.Model))
+        {
+            colorType = png.ColorType;
+        }
+
+        var depth = BitDepth ?? naturalDepth;
+        if (BitDepth is null && png is not null && png.ColorType == colorType)
+        {
+            if (png.BitDepth > depth)
+            {
+                depth = png.BitDepth;
+            }
+            else if (png.BitDepth < 8 && colorType == PngColorType.Grayscale && EncodingDefaults.FitsGrayDepth(image, png.BitDepth))
+            {
+                depth = png.BitDepth;
+            }
+        }
+
+        return (colorType, depth, quantizer);
+    }
+
+    /// <summary>Whether a colour type holds every pixel of a colour model.</summary>
+    private static bool Holds(PngColorType type, ColorModel model) => type switch
+    {
+        PngColorType.Grayscale => model == ColorModel.Gray,
+        PngColorType.GrayscaleAlpha => model is ColorModel.Gray or ColorModel.GrayAlpha or ColorModel.Alpha,
+        PngColorType.Rgb => model is ColorModel.Gray or ColorModel.Rgb,
+        _ => true,
+    };
+
     private static void Validate(PngColorType colorType, int depth)
     {
         var ok = colorType switch
@@ -211,11 +289,13 @@ public sealed class PngEncoder : ImageEncoder
     }
 
     /// <summary>The frame's rows in the file's sample layout, each preceded by its filter type.</summary>
-    private byte[] Filtered(Image image, ImageFrame frame, PngColorType colorType, int depth, IndexedFrame? indexed)
+    private byte[] Filtered(Image image, ImageFrame frame, PngColorType colorType, int depth, IndexedFrame? indexed, Rectangle region, bool interlace)
     {
-        var width = frame.Width;
-        var height = frame.Height;
-        var passes = Interlace
+        var width = region.Width;
+        var height = region.Height;
+        var left = region.X;
+        var top = region.Y;
+        var passes = interlace
             ? new[] { (0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2) }
             : [(0, 0, 1, 1)];
 
@@ -274,18 +354,18 @@ public sealed class PngEncoder : ImageEncoder
             // above, so rows are prepared and filtered in parallel bands.
             new Processing.PassContext(image.Configuration).ForBands(ph, rowBytes * 6L, (from, to) =>
             {
-                var sampled = new byte[width * storageBpp];
+                var sampled = new byte[frame.Width * storageBpp];
                 var current = new byte[rowBytes + PngFilters.Pad];
                 var above = new byte[rowBytes + PngFilters.Pad];
                 var candidate = new byte[rowBytes];
                 if (from > 0)
                 {
-                    Samples(frame, indexed, convert, py + (from - 1) * dy, px, dx, pw, depth, storage, sampled, above.AsSpan(0, rowBytes));
+                    Samples(frame, indexed, convert, top + py + (from - 1) * dy, left + px, dx, pw, depth, storage, sampled, above.AsSpan(0, rowBytes));
                 }
 
                 for (var r = from; r < to; r++)
                 {
-                    Samples(frame, indexed, convert, py + r * dy, px, dx, pw, depth, storage, sampled, current.AsSpan(0, rowBytes));
+                    Samples(frame, indexed, convert, top + py + r * dy, left + px, dx, pw, depth, storage, sampled, current.AsSpan(0, rowBytes));
                     var target = output.AsSpan((int)(passStart + (long)r * (rowBytes + 1)), rowBytes + 1);
                     ChooseAndFilter(current.AsSpan(0, rowBytes), above, target, candidate, bpp, colorType, depth);
                     (current, above) = (above, current);
@@ -305,6 +385,12 @@ public sealed class PngEncoder : ImageEncoder
         if (indexed is not null)
         {
             var source = indexed.Row(y);
+            if (depth == 8 && dx == 1)
+            {
+                source.Slice(px, pw).CopyTo(row);
+                return;
+            }
+
             if (depth == 8)
             {
                 for (var i = 0; i < pw; i++)
@@ -327,10 +413,17 @@ public sealed class PngEncoder : ImageEncoder
 
         var bpp = storage.BytesPerPixel;
         Span<byte> pixels;
-        if (dx == 1)
+        if (dx == 1 && px == 0 && pw == frame.Width)
         {
             pixels = depth < 8 ? sampled : row;
             convert(frame.GetRow(y), pixels, frame.Width);
+        }
+        else if (dx == 1)
+        {
+            // A part of the row: convert from its first pixel.
+            var sourceBpp = frame.Format.BytesPerPixel;
+            pixels = depth < 8 ? sampled : row;
+            convert(frame.GetRow(y)[(px * sourceBpp)..], pixels, pw);
         }
         else
         {
@@ -392,16 +485,44 @@ public sealed class PngEncoder : ImageEncoder
         }
     }
 
-    private void WriteMetadata(ChunkWriter output, ImageMetadata metadata)
+    private void WriteMetadata(ChunkWriter output, Image image, PngMetadata? png)
     {
-        if (Gamma is { } gamma && !ChunkFilter.HasFlag(PngChunkFilter.ExcludeGamma))
+        var metadata = image.Metadata;
+        var colorChunks = !ChunkFilter.HasFlag(PngChunkFilter.ExcludeGamma);
+        var icc = !ChunkFilter.HasFlag(PngChunkFilter.ExcludeIcc) ? metadata.Icc : null;
+
+        // PNG 3rd edition, 4.3: cICP takes precedence over iCCP, sRGB, gAMA and cHRM; matrix coefficients must be 0.
+        if (colorChunks && metadata.Cicp is { MatrixCoefficients: 0 } cicp)
+        {
+            output.Write(PngChunk.Cicp, [cicp.ColorPrimaries, cicp.TransferCharacteristics, 0, cicp.FullRange ? (byte)1 : (byte)0]);
+        }
+
+        if (colorChunks && (Gamma ?? png?.Gamma) is { } gamma)
         {
             Span<byte> g = stackalloc byte[4];
             BinaryPrimitives.WriteUInt32BigEndian(g, (uint)Math.Round(gamma * 100000));
             output.Write(PngChunk.Gama, g);
         }
 
-        if (!ChunkFilter.HasFlag(PngChunkFilter.ExcludeIcc) && metadata.Icc is { Length: > 0 } icc)
+        if (colorChunks && png?.Chromaticities is { } c)
+        {
+            Span<byte> chrm = stackalloc byte[32];
+            ReadOnlySpan<double> values = [c.WhiteX, c.WhiteY, c.RedX, c.RedY, c.GreenX, c.GreenY, c.BlueX, c.BlueY];
+            for (var i = 0; i < 8; i++)
+            {
+                BinaryPrimitives.WriteUInt32BigEndian(chrm[(i * 4)..], (uint)Math.Clamp(Math.Round(values[i] * 100000), 0, uint.MaxValue));
+            }
+
+            output.Write(PngChunk.Chrm, chrm);
+        }
+
+        // An embedded profile and an sRGB chunk must not both be present.
+        if (colorChunks && png?.SrgbIntent is { } intent && icc is not { Length: > 0 })
+        {
+            output.Write(PngChunk.Srgb, [(byte)intent]);
+        }
+
+        if (icc is { Length: > 0 })
         {
             using var buffer = new MemoryStream();
             buffer.Write("ICC profile\0\0"u8);
@@ -428,28 +549,247 @@ public sealed class PngEncoder : ImageEncoder
 
         if (!ChunkFilter.HasFlag(PngChunkFilter.ExcludeExif) && metadata.Exif is { Length: > 0 } exif)
         {
-            output.Write(PngChunk.Exif, exif);
+            output.Write(PngChunk.Exif, EncodingDefaults.Exif(exif, image.Width, image.Height));
         }
 
-        if (!ChunkFilter.HasFlag(PngChunkFilter.ExcludeText) && metadata.Xmp is { Length: > 0 } xmp)
+        if (ChunkFilter.HasFlag(PngChunkFilter.ExcludeText))
         {
-            using var buffer = new MemoryStream();
-            buffer.Write("XML:com.adobe.xmp\0"u8);
-            var compress = xmp.Length > TextCompressionThreshold;
-            buffer.WriteByte(compress ? (byte)1 : (byte)0);
-            buffer.Write([0, 0, 0]); // method, empty language, empty translated keyword
-            if (compress)
+            return;
+        }
+
+        if (metadata.Xmp is { Length: > 0 } xmp)
+        {
+            WriteInternationalText(output, "XML:com.adobe.xmp"u8, xmp, xmp.Length > TextCompressionThreshold, "", "");
+        }
+
+        foreach (var entry in png?.TextEntries ?? [])
+        {
+            WriteText(output, entry);
+        }
+    }
+
+    /// <summary>A text entry in its chunk; text that ISO 8859-1 cannot hold goes to iTXt.</summary>
+    private void WriteText(ChunkWriter output, PngTextEntry entry)
+    {
+        var keyword = entry.Keyword;
+        if (keyword.Length is < 1 or > 79 || !CanLatin1(keyword))
+        {
+            return; // not a keyword PNG can store
+        }
+
+        var keywordBytes = System.Text.Encoding.Latin1.GetBytes(keyword);
+        var kind = entry.Kind != PngTextKind.InternationalText && !CanLatin1(entry.Value) ? PngTextKind.InternationalText : entry.Kind;
+        switch (kind)
+        {
+            case PngTextKind.Text:
+                output.Write(PngChunk.Text, [.. keywordBytes, 0, .. System.Text.Encoding.Latin1.GetBytes(entry.Value)]);
+                break;
+            case PngTextKind.CompressedText:
+                output.Write(PngChunk.Ztxt, [.. keywordBytes, 0, 0, .. Deflate(System.Text.Encoding.Latin1.GetBytes(entry.Value))]);
+                break;
+            default:
+                var text = System.Text.Encoding.UTF8.GetBytes(entry.Value);
+                WriteInternationalText(output, keywordBytes, text, entry.Compressed || text.Length > TextCompressionThreshold, entry.LanguageTag, entry.TranslatedKeyword);
+                break;
+        }
+    }
+
+    private static bool CanLatin1(string text)
+    {
+        foreach (var c in text)
+        {
+            if (c > 0xFF)
             {
-                using var z = new ZLibStream(buffer, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true);
-                z.Write(xmp);
+                return false;
             }
-            else
+        }
+
+        return true;
+    }
+
+    private static void WriteInternationalText(ChunkWriter output, ReadOnlySpan<byte> keyword, byte[] text, bool compress, string language, string translated)
+    {
+        using var buffer = new MemoryStream();
+        buffer.Write(keyword);
+        buffer.WriteByte(0);
+        buffer.WriteByte(compress ? (byte)1 : (byte)0);
+        buffer.WriteByte(0); // method
+        buffer.Write(System.Text.Encoding.ASCII.GetBytes(language));
+        buffer.WriteByte(0);
+        buffer.Write(System.Text.Encoding.UTF8.GetBytes(translated));
+        buffer.WriteByte(0);
+        buffer.Write(compress ? Deflate(text) : text);
+        output.Write(PngChunk.Itxt, buffer.ToArray());
+    }
+
+    private static byte[] Deflate(byte[] data)
+    {
+        using var buffer = new MemoryStream();
+        using (var z = new ZLibStream(buffer, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        {
+            z.Write(data);
+        }
+
+        return buffer.ToArray();
+    }
+
+    /// <summary>bKGD (PNG 11.3.2.1), in the image's colour type and depth; left out when it cannot be expressed.</summary>
+    private static void WriteBackground(ChunkWriter output, Rgba8 color, PngColorType colorType, int depth, IReadOnlyList<Rgba8>? palette)
+    {
+        ushort Sample(byte value) => depth switch
+        {
+            16 => (ushort)(value * 257),
+            8 => value,
+            _ => (ushort)(value >> (8 - depth)),
+        };
+
+        switch (colorType)
+        {
+            case PngColorType.Palette:
+                for (var i = 0; palette is not null && i < palette.Count; i++)
+                {
+                    if (palette[i].R == color.R && palette[i].G == color.G && palette[i].B == color.B)
+                    {
+                        output.Write(PngChunk.Bkgd, [(byte)i]);
+                        return;
+                    }
+                }
+
+                return;
+            case PngColorType.Grayscale or PngColorType.GrayscaleAlpha:
+                if (color.R != color.G || color.G != color.B)
+                {
+                    return;
+                }
+
+                var g = Sample(color.R);
+                output.Write(PngChunk.Bkgd, [(byte)(g >> 8), (byte)g]);
+                return;
+            default:
+                var r = Sample(color.R);
+                var gr = Sample(color.G);
+                var b = Sample(color.B);
+                output.Write(PngChunk.Bkgd, [(byte)(r >> 8), (byte)r, (byte)(gr >> 8), (byte)gr, (byte)(b >> 8), (byte)b]);
+                return;
+        }
+    }
+
+    /// <summary>
+    /// The rectangle and disposal of every animation frame. Each frame keeps its
+    /// <see cref="FrameMetadata.EncodedBounds"/> and <see cref="FrameMetadata.Disposal"/> when the
+    /// screen a decoder would show outside that rectangle is exactly the frame's pixels there;
+    /// otherwise the frame is written whole and left in place. Every rectangle is written with
+    /// blending off (source), so its pixels replace the screen's: what a decoder shows is then
+    /// exactly the frame.
+    /// </summary>
+    private static (Rectangle Region, FrameDisposal Disposal)[] Regions(Image image)
+    {
+        var frames = image.Frames;
+        var width = image.Width;
+        var height = image.Height;
+        var full = new Rectangle(0, 0, width, height);
+        var result = new (Rectangle, FrameDisposal)[frames.Count];
+        var bpp = image.Format.BytesPerPixel;
+        var clearable = image.Format.HasAlpha; // disposal to the background clears to transparent black
+        var anyStructure = false;
+        for (var f = 0; f < frames.Count; f++)
+        {
+            anyStructure |= frames[f].Metadata.EncodedBounds is not null || frames[f].Metadata.Disposal != FrameDisposal.None;
+        }
+
+        if (!anyStructure)
+        {
+            for (var f = 0; f < frames.Count; f++)
             {
-                buffer.Write(xmp);
+                result[f] = (full, FrameDisposal.None);
             }
 
-            output.Write(PngChunk.Itxt, buffer.ToArray());
+            return result;
         }
+
+        // The decoder's screen after the previous frame's disposal, in the image's layout.
+        var stride = width * bpp;
+        var screen = new byte[(long)stride * height > Array.MaxLength ? throw new NotSupportedException("The animation is too large.") : stride * height];
+        for (var f = 0; f < frames.Count; f++)
+        {
+            var frame = frames[f];
+            var region = f == 0 ? full : Clip(frame.Metadata.EncodedBounds ?? full, width, height);
+            if (region != full && !OutsideMatches(frame, screen, region, stride, bpp))
+            {
+                region = full;
+            }
+
+            var disposal = frame.Metadata.Disposal;
+            if (disposal == FrameDisposal.Background && !clearable)
+            {
+                disposal = FrameDisposal.None;
+            }
+
+            if (disposal == FrameDisposal.Previous && f == 0)
+            {
+                disposal = clearable ? FrameDisposal.Background : FrameDisposal.None; // PNG: Previous on the first frame acts as Background
+            }
+
+            result[f] = (region, disposal);
+
+            // What the screen shows next: this frame, then its disposal.
+            byte[]? before = disposal == FrameDisposal.Previous ? (byte[])screen.Clone() : null;
+            for (var y = 0; y < height; y++)
+            {
+                frame.GetRow(y)[..stride].CopyTo(screen.AsSpan(y * stride, stride));
+            }
+
+            if (disposal == FrameDisposal.Background)
+            {
+                for (var y = region.Y; y < region.Y + region.Height; y++)
+                {
+                    screen.AsSpan(y * stride + region.X * bpp, region.Width * bpp).Clear();
+                }
+            }
+            else if (before is not null)
+            {
+                screen = before;
+            }
+        }
+
+        return result;
+    }
+
+    private static Rectangle Clip(Rectangle r, int width, int height)
+    {
+        var x0 = Math.Clamp(r.X, 0, width);
+        var y0 = Math.Clamp(r.Y, 0, height);
+        var x1 = Math.Clamp(r.X + r.Width, x0, width);
+        var y1 = Math.Clamp(r.Y + r.Height, y0, height);
+        return x1 > x0 && y1 > y0 ? new Rectangle(x0, y0, x1 - x0, y1 - y0) : new Rectangle(0, 0, width, height);
+    }
+
+    /// <summary>Whether the frame's pixels outside <paramref name="region"/> are exactly the screen's.</summary>
+    private static bool OutsideMatches(ImageFrame frame, byte[] screen, Rectangle region, int stride, int bpp)
+    {
+        for (var y = 0; y < frame.Height; y++)
+        {
+            ReadOnlySpan<byte> row = frame.GetRow(y)[..stride];
+            var shown = screen.AsSpan(y * stride, stride);
+            if (y < region.Y || y >= region.Y + region.Height)
+            {
+                if (!row.SequenceEqual(shown))
+                {
+                    return false;
+                }
+
+                continue;
+            }
+
+            var left = region.X * bpp;
+            var right = (region.X + region.Width) * bpp;
+            if (!row[..left].SequenceEqual(shown[..left]) || !row[right..].SequenceEqual(shown[right..]))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static void WritePalette(ChunkWriter output, IReadOnlyList<Rgba8> palette)
@@ -476,18 +816,41 @@ public sealed class PngEncoder : ImageEncoder
         }
     }
 
-    private static void WriteFrameControl(ChunkWriter output, ref uint sequence, Image image, ImageFrame frame)
+    private static void WriteFrameControl(ChunkWriter output, ref uint sequence, ImageFrame frame, Rectangle region, FrameDisposal disposal)
     {
         Span<byte> fctl = stackalloc byte[26];
         BinaryPrimitives.WriteUInt32BigEndian(fctl, sequence++);
-        BinaryPrimitives.WriteUInt32BigEndian(fctl[4..], (uint)image.Width);
-        BinaryPrimitives.WriteUInt32BigEndian(fctl[8..], (uint)image.Height);
-        var milliseconds = (int)Math.Clamp(frame.Metadata.Duration.TotalMilliseconds, 0, 65535);
-        BinaryPrimitives.WriteUInt16BigEndian(fctl[20..], (ushort)milliseconds);
-        BinaryPrimitives.WriteUInt16BigEndian(fctl[22..], 1000);
-        fctl[24] = 0; // dispose: none -- every frame is a full picture
-        fctl[25] = 0; // blend: source
+        BinaryPrimitives.WriteUInt32BigEndian(fctl[4..], (uint)region.Width);
+        BinaryPrimitives.WriteUInt32BigEndian(fctl[8..], (uint)region.Height);
+        BinaryPrimitives.WriteUInt32BigEndian(fctl[12..], (uint)region.X);
+        BinaryPrimitives.WriteUInt32BigEndian(fctl[16..], (uint)region.Y);
+        var (numerator, denominator) = Delay(frame.Metadata);
+        BinaryPrimitives.WriteUInt16BigEndian(fctl[20..], numerator);
+        BinaryPrimitives.WriteUInt16BigEndian(fctl[22..], denominator);
+        fctl[24] = disposal switch
+        {
+            FrameDisposal.Background => 1,
+            FrameDisposal.Previous => 2,
+            _ => 0,
+        };
+        fctl[25] = 0; // blend: source -- the rectangle holds the frame's own pixels
         output.Write(PngChunk.Fctl, fctl);
+    }
+
+    /// <summary>The fcTL delay: the file's own fraction when it still gives the duration, else hundredths or thousandths of a second.</summary>
+    private static (ushort Numerator, ushort Denominator) Delay(FrameMetadata metadata)
+    {
+        var duration = metadata.Duration;
+        if (metadata.GetFormatMetadata<PngFrameMetadata>() is { } stated
+            && TimeSpan.FromSeconds(stated.DelayNumerator / (double)(stated.DelayDenominator == 0 ? 100 : stated.DelayDenominator)) == duration)
+        {
+            return (stated.DelayNumerator, stated.DelayDenominator);
+        }
+
+        var milliseconds = Math.Clamp(duration.TotalMilliseconds, 0, 65535);
+        return milliseconds % 10 == 0 && milliseconds / 10 <= ushort.MaxValue
+            ? ((ushort)(milliseconds / 10), (ushort)100)
+            : ((ushort)Math.Round(milliseconds), (ushort)1000);
     }
 
     private static void WriteData(ChunkWriter output, byte[] compressed, uint? sequence)
