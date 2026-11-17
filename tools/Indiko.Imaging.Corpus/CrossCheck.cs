@@ -9,6 +9,7 @@ using Indiko.Imaging.Formats.Png;
 using Indiko.Imaging.Formats.Tiff;
 using Indiko.Imaging.Formats.Qoi;
 using Indiko.Imaging.Formats.Tga;
+using Indiko.Imaging.Icc;
 
 namespace Indiko.Imaging.Corpus;
 
@@ -128,6 +129,7 @@ internal static class CrossCheck
 
         failures += CheckGifFrames(folder);
         failures += BitmapsAndIcons(folder);
+        failures += ColorProfiles(folder);
         return failures == 0 ? 0 : 1;
     }
 
@@ -288,6 +290,82 @@ internal static class CrossCheck
                 failures += ok ? 0 : 1;
                 Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {name,-20} {label,-18} {bytes.Length,10:N0} B  decoders differ: mean {mean:0.000}, max {max}, {differ} samples");
             }
+        }
+
+        return failures;
+    }
+
+    /// <summary>
+    /// ICC conversions: the same generated profiles through this library's transform and the
+    /// established tool's colour management, on the same 8-bit pixels. Also proves the established
+    /// tool accepts the profiles this library writes.
+    /// </summary>
+    private static int ColorProfiles(string folder)
+    {
+        using var source = Image.Load(Path.Combine(folder, "small-vga.png")).ConvertTo(PixelFormat.Rgb8);
+        var rgb = new byte[source.Width * source.Height * 3];
+        source.CopyPixels(rgb, ExchangeFormat.Rgb8);
+
+        // A wide-gamut matrix/TRC profile: Adobe RGB (1998) primaries adapted to D50, gamma 563/256.
+        var wide = new IccProfile(IccColorSpaces.DisplayClass, IccColorSpaces.Rgb, IccColorSpaces.Xyz, new IccVersion(2, 1, 0));
+        wide.SetTag(IccTags.ProfileDescription, new IccTextDescriptionTag("Wide RGB"));
+        wide.SetTag(IccTags.Copyright, new IccTextTag("No copyright"));
+        wide.SetTag(IccTags.MediaWhitePoint, new IccXyzTag(IccXyz.D50));
+        wide.SetTag(IccTags.RedColorant, new IccXyzTag(new IccXyz(0.60974, 0.31111, 0.01947)));
+        wide.SetTag(IccTags.GreenColorant, new IccXyzTag(new IccXyz(0.20528, 0.62567, 0.06087)));
+        wide.SetTag(IccTags.BlueColorant, new IccXyzTag(new IccXyz(0.14919, 0.06322, 0.74457)));
+        var gamma = IccCurveTag.FromGamma(563 / 256.0);
+        wide.SetTag(IccTags.RedTrc, gamma);
+        wide.SetTag(IccTags.GreenTrc, gamma);
+        wide.SetTag(IccTags.BlueTrc, gamma);
+
+        var srgb4 = IccProfile.CreateSrgb();
+        var srgb2 = IccProfile.CreateSrgbV2();
+        var failures = 0;
+        foreach (var (label, from, to) in new[]
+        {
+            ("icc srgb4 > wide", srgb4, wide), ("icc wide > srgb4", wide, srgb4),
+            ("icc srgb2 > wide", srgb2, wide), ("icc wide > srgb2", wide, srgb2),
+        })
+        {
+            var mine = (byte[])rgb.Clone();
+            new IccTransform(from, to, IccRenderingIntent.RelativeColorimetric).Transform(mine, 3, mine, 3, source.Width * source.Height);
+            var exact = (byte[])rgb.Clone();
+            new IccTransform(from, to, IccRenderingIntent.RelativeColorimetric, new IccTransformOptions { Exact = true }).Transform(exact, 3, exact, 3, source.Width * source.Height);
+
+            byte[] theirs;
+            try
+            {
+                using var reference = new MagickImage(rgb, new MagickReadSettings { Width = (uint)source.Width, Height = (uint)source.Height, Format = MagickFormat.Rgb, Depth = 8 });
+                reference.RenderingIntent = RenderingIntent.Relative;
+                reference.BlackPointCompensation = false;
+                reference.TransformColorSpace(new ColorProfile(from.ToBytes()), new ColorProfile(to.ToBytes()));
+                using var pixels = reference.GetPixelsUnsafe();
+                theirs = pixels.ToByteArray(PixelMapping.RGB)!;
+            }
+            catch (MagickException ex)
+            {
+                Console.WriteLine($"FAIL  {"small-vga.png",-14} {label,-18} the established tool refuses the profiles: {ex.Message}");
+                failures++;
+                continue;
+            }
+
+            long sum = 0;
+            int max = 0, mineToExact = 0, theirsToExact = 0;
+            for (var i = 0; i < mine.Length; i++)
+            {
+                var d = Math.Abs(mine[i] - theirs[i]);
+                sum += d;
+                max = Math.Max(max, d);
+                mineToExact = Math.Max(mineToExact, Math.Abs(mine[i] - exact[i]));
+                theirsToExact = Math.Max(theirsToExact, Math.Abs(theirs[i] - exact[i]));
+            }
+
+            // Where the two differ by more than a step, the full-precision pipeline decides.
+            var mean = (double)sum / mine.Length;
+            var ok = mean < 0.5 && (max <= 4 || mineToExact <= 1);
+            failures += ok ? 0 : 1;
+            Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {"small-vga.png",-14} {label,-18} {from.ToBytes().Length,6:N0} → {to.ToBytes().Length,6:N0} B profiles  transforms differ: mean {mean:0.000}, max {max}; to the exact pipeline: this library max {mineToExact}, the established tool max {theirsToExact}");
         }
 
         return failures;

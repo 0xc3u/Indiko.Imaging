@@ -1044,7 +1044,9 @@ internal sealed class JpegDecoder
         var color = ColorSpace();
         var format = color == JpegColor.Gray ? PixelFormat.Gray8 : PixelFormat.Rgb8;
         var pixels = PixelBuffer.Allocate(configuration.Allocator, outWidth, outHeight, format, clear: false, configuration.PreferContiguousBuffers);
-        var converter = new JpegColorConverter(_components, planes, scale, outWidth, _hMax, _vMax, color, InvertedCmyk);
+        // CMYK with an embedded CMYK profile goes through the profile when sRGB is asked for.
+        var cmykProfile = color is JpegColor.Cmyk or JpegColor.Ycck ? Icc.IccDecodeHandling.CmykToSrgb(_metadata.Icc, _options) : null;
+        var converter = new JpegColorConverter(_components, planes, scale, outWidth, _hMax, _vMax, color, InvertedCmyk) { CmykTransform = cmykProfile };
         new Processing.PassContext(configuration).ForBands(outHeight, outWidth * 6L, (from, to) =>
         {
             var scratch = converter.CreateScratch();
@@ -1053,6 +1055,11 @@ internal sealed class JpegDecoder
                 converter.Row(y, outHeight, pixels.GetRow(y), scratch);
             }
         });
+
+        if (cmykProfile is not null)
+        {
+            _metadata.Icc = null;
+        }
 
         var image = new Image(configuration, [new ImageFrame(pixels)], _metadata);
         if (_options.TargetSize is { } target && (outWidth > target.Width || outHeight > target.Height))

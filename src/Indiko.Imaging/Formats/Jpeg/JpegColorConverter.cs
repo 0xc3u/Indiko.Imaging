@@ -84,7 +84,15 @@ internal sealed class JpegColorConverter
         }
     }
 
-    public byte[][] CreateScratch() => _planes.Select(_ => new byte[_width + 32]).ToArray();
+    /// <summary>
+    /// When set, CMYK and YCCK samples go through this ICC transform (ink in, sRGB out) instead of
+    /// the simple complement.
+    /// </summary>
+    public Icc.IccTransform? CmykTransform { get; init; }
+
+    public byte[][] CreateScratch() => CmykTransform is null
+        ? _planes.Select(_ => new byte[_width + 32]).ToArray()
+        : [.. _planes.Select(_ => new byte[_width + 32]), new byte[_width * 4]];
 
     /// <summary>Produce output row <paramref name="y"/>.</summary>
     public void Row(int y, int height, Span<byte> output, byte[][] scratch)
@@ -114,10 +122,26 @@ internal sealed class JpegColorConverter
 
                 break;
             case JpegColor.Cmyk:
-                CmykToRgb(r0, r1, r2, Upsample(_planes[3], y, scratch[3]), output);
+                if (CmykTransform is { } cmyk)
+                {
+                    CmykThroughProfile(r0, r1, r2, Upsample(_planes[3], y, scratch[3]), output, scratch[^1], cmyk, ycck: false);
+                }
+                else
+                {
+                    CmykToRgb(r0, r1, r2, Upsample(_planes[3], y, scratch[3]), output);
+                }
+
                 break;
             default:
-                YcckToRgb(r0, r1, r2, Upsample(_planes[3], y, scratch[3]), output);
+                if (CmykTransform is { } ycck)
+                {
+                    CmykThroughProfile(r0, r1, r2, Upsample(_planes[3], y, scratch[3]), output, scratch[^1], ycck, ycck: true);
+                }
+                else
+                {
+                    YcckToRgb(r0, r1, r2, Upsample(_planes[3], y, scratch[3]), output);
+                }
+
                 break;
         }
     }
@@ -260,6 +284,40 @@ internal sealed class JpegColorConverter
             output[x * 3 + 1] = (byte)(((255 - rgb[1]) * kk + 127) / 255);
             output[x * 3 + 2] = (byte)(((255 - rgb[2]) * kk + 127) / 255);
         }
+    }
+
+    /// <summary>Samples to ink (0 none, 255 full), then through the profile to sRGB.</summary>
+    private void CmykThroughProfile(ReadOnlySpan<byte> c0, ReadOnlySpan<byte> c1, ReadOnlySpan<byte> c2, ReadOnlySpan<byte> k, Span<byte> output, byte[] ink, Icc.IccTransform transform, bool ycck)
+    {
+        Span<byte> rgb = stackalloc byte[3];
+        for (var x = 0; x < _width; x++)
+        {
+            if (ycck)
+            {
+                // YCC to "RGB" of Adobe-inverted CMY yields the ink itself; K stays inverted.
+                YCbCrToRgb(c0.Slice(x, 1), c1.Slice(x, 1), c2.Slice(x, 1), rgb, 1);
+                ink[x * 4] = rgb[0];
+                ink[x * 4 + 1] = rgb[1];
+                ink[x * 4 + 2] = rgb[2];
+                ink[x * 4 + 3] = (byte)(255 - k[x]);
+            }
+            else if (_invertedCmyk)
+            {
+                ink[x * 4] = (byte)(255 - c0[x]);
+                ink[x * 4 + 1] = (byte)(255 - c1[x]);
+                ink[x * 4 + 2] = (byte)(255 - c2[x]);
+                ink[x * 4 + 3] = (byte)(255 - k[x]);
+            }
+            else
+            {
+                ink[x * 4] = c0[x];
+                ink[x * 4 + 1] = c1[x];
+                ink[x * 4 + 2] = c2[x];
+                ink[x * 4 + 3] = k[x];
+            }
+        }
+
+        transform.Transform(ink, 4, output, 3, _width);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
