@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Indiko.Imaging.Formats.Qoi;
 
 namespace Indiko.Imaging.Formats;
 
@@ -14,6 +15,14 @@ internal sealed class QoiFormat : ImageFormat
     public override int HeaderSize => 14;
 
     public override bool CanIdentify => true;
+
+    public override bool CanDecode => true;
+
+    public override bool CanEncode => true;
+
+    public override ImageEncoder CreateEncoder() => new QoiEncoder();
+
+    internal override Image Decode(ImageSource source, LoadOptions options) => QoiDecoder.Decode(source, options, this);
 
     public override bool IsMatch(ReadOnlySpan<byte> header) =>
         header.Length >= 14 && header.StartsWith("qoif"u8) && header[12] is 3 or 4 && header[13] <= 1;

@@ -54,9 +54,24 @@ public sealed class FormatTests
     [Fact]
     public void AnUnimplementedDecoderSaysSoInsteadOfFailingOtherwise()
     {
-        // QOI has a detector and identify, and no decoder until M4.
-        var qoi = Convert.FromHexString("716F69660000000100000001030000000000000000000001");
-        Assert.Throws<ImageFormatNotSupportedException>(() => Image.Load(qoi));
+        // A format that is detected but has no decoder.
+        var registry = FormatRegistry.CreateDefault();
+        registry.Add(new DetectOnlyFormat());
+        var options = new LoadOptions { Configuration = new ImagingConfiguration { Formats = registry } };
+        Assert.Throws<ImageFormatNotSupportedException>(() => Image.Load("DETECTONLY"u8.ToArray(), options));
+    }
+
+    private sealed class DetectOnlyFormat : ImageFormat
+    {
+        public override string Name => "DetectOnly";
+
+        public override IReadOnlyList<string> MimeTypes { get; } = ["image/x-detect-only"];
+
+        public override IReadOnlyList<string> Extensions { get; } = ["detectonly"];
+
+        public override int HeaderSize => 10;
+
+        public override bool IsMatch(ReadOnlySpan<byte> header) => header.StartsWith("DETECTONLY"u8);
     }
 
     [Fact]

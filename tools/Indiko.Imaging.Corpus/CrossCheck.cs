@@ -5,6 +5,8 @@ using Indiko.Imaging.Formats.Gif;
 using Indiko.Imaging.Formats.Jpeg;
 using Indiko.Imaging.Formats.Png;
 using Indiko.Imaging.Formats.Tiff;
+using Indiko.Imaging.Formats.Qoi;
+using Indiko.Imaging.Formats.Tga;
 
 namespace Indiko.Imaging.Corpus;
 
@@ -56,6 +58,14 @@ internal static class CrossCheck
                 ("gif no dither", new GifEncoder { Quantizer = new Processing.Quantization.WuQuantizer { Dither = null } }, true),
                 ("gif local table", new GifEncoder { ColorTableMode = GifColorTableMode.Local }, true),
                 ("gif interlaced", new GifEncoder { Interlace = true }, true),
+                ("tga 24", new TgaEncoder { BitsPerPixel = TgaBitsPerPixel.Bit24 }, true),
+                ("tga 32", new TgaEncoder { BitsPerPixel = TgaBitsPerPixel.Bit32 }, true),
+                ("tga 24 rle", new TgaEncoder { BitsPerPixel = TgaBitsPerPixel.Bit24, Compression = TgaCompression.RunLength }, true),
+                ("tga 32 rle top", new TgaEncoder { BitsPerPixel = TgaBitsPerPixel.Bit32, Compression = TgaCompression.RunLength, Origin = TgaOrigin.TopLeft }, true),
+                ("tga 8 grey", new TgaEncoder { BitsPerPixel = TgaBitsPerPixel.Bit8 }, true),
+                ("tga 16", new TgaEncoder { BitsPerPixel = TgaBitsPerPixel.Bit16 }, true),
+                ("qoi rgb", new QoiEncoder { Channels = QoiChannels.Rgb }, true),
+                ("qoi rgba", new QoiEncoder { Channels = QoiChannels.Rgba }, true),
             };
 
             foreach (var (label, encoder, exact) in variants)
@@ -81,7 +91,8 @@ internal static class CrossCheck
                 byte[] theirs;
                 try
                 {
-                    using var reference = new MagickImage(bytes);
+                    // TGA has no signature: the established decoder must be told the format.
+                    using var reference = encoder is TgaEncoder ? new MagickImage(bytes, MagickFormat.Tga) : new MagickImage(bytes);
                     if (reference.ColorSpace == ColorSpace.CMYK)
                     {
                         reference.ColorSpace = ColorSpace.sRGB;
