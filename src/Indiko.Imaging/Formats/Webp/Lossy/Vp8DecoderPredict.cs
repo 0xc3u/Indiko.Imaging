@@ -103,7 +103,7 @@ internal sealed partial class Vp8Decoder
                     var nonZero = nonZeroMasks[col];
                     var ac = acMasks[col];
                     var yMode = yModes[col];
-                    if (yMode == Vp8DecTables.BPred)
+                    if (yMode == Vp8Tables.BPred)
                     {
                         PredictSubblocks(ys, subModes, col * 16, coefficientsMb, nonZero, ac);
                     }
@@ -173,11 +173,11 @@ internal sealed partial class Vp8Decoder
                 var p = dst + (b / perRow) * 4 * Bps + (b % perRow) * 4;
                 if ((ac & (1u << b)) != 0)
                 {
-                    Vp8DecTransforms.Add(p, Bps, coefficients + b * 16);
+                    Vp8Transforms.Add(p, Bps, coefficients + b * 16);
                 }
                 else
                 {
-                    Vp8DecTransforms.AddDc(p, Bps, coefficients + b * 16);
+                    Vp8Transforms.AddDc(p, Bps, coefficients + b * 16);
                 }
             }
         }
@@ -187,7 +187,7 @@ internal sealed partial class Vp8Decoder
             var above = p - Bps;
             switch (mode)
             {
-                case Vp8DecTables.DcPred:
+                case Vp8Tables.DcPred:
                 {
                     int dc;
                     if (hasTop && hasLeft)
@@ -219,7 +219,7 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.VPred:
+                case Vp8Tables.VPred:
                 {
                     var top = Unsafe.ReadUnaligned<Vector128<byte>>(above);
                     for (var y = 0; y < 16; y++)
@@ -230,7 +230,7 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.HPred:
+                case Vp8Tables.HPred:
                     for (var y = 0; y < 16; y++)
                     {
                         Unsafe.WriteUnaligned(p + y * Bps, Vector128.Create(p[y * Bps - 1]));
@@ -249,7 +249,7 @@ internal sealed partial class Vp8Decoder
             var above = p - Bps;
             switch (mode)
             {
-                case Vp8DecTables.DcPred:
+                case Vp8Tables.DcPred:
                 {
                     int dc;
                     if (hasTop && hasLeft)
@@ -281,7 +281,7 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.VPred:
+                case Vp8Tables.VPred:
                 {
                     var top = *(ulong*)above;
                     for (var y = 0; y < 8; y++)
@@ -292,7 +292,7 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.HPred:
+                case Vp8Tables.HPred:
                     for (var y = 0; y < 8; y++)
                     {
                         *(ulong*)(p + y * Bps) = 0x0101010101010101ul * p[y * Bps - 1];
@@ -324,7 +324,7 @@ internal sealed partial class Vp8Decoder
                 var left = row[-1] - corner;
                 for (var x = 0; x < n; x++)
                 {
-                    row[x] = Vp8DecTransforms.Clamp(left + above[x]);
+                    row[x] = Vp8Transforms.Clamp(left + above[x]);
                 }
             }
         }
@@ -345,11 +345,11 @@ internal sealed partial class Vp8Decoder
                 {
                     if ((ac & (1u << b)) != 0)
                     {
-                        Vp8DecTransforms.Add(p, Bps, coefficients + b * 16);
+                        Vp8Transforms.Add(p, Bps, coefficients + b * 16);
                     }
                     else
                     {
-                        Vp8DecTransforms.AddDc(p, Bps, coefficients + b * 16);
+                        Vp8Transforms.AddDc(p, Bps, coefficients + b * 16);
                     }
                 }
             }
@@ -363,7 +363,7 @@ internal sealed partial class Vp8Decoder
             int c = a[-1];
             switch (mode)
             {
-                case Vp8DecTables.BDc:
+                case Vp8Tables.BDc:
                 {
                     var dc = (a[0] + a[1] + a[2] + a[3] + l0 + l1 + l2 + l3 + 4) >> 3;
                     var v = 0x01010101u * (uint)dc;
@@ -374,19 +374,19 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.BTm:
+                case Vp8Tables.BTm:
                     for (var y = 0; y < 4; y++)
                     {
                         var left = p[y * s - 1] - c;
                         for (var x = 0; x < 4; x++)
                         {
-                            p[y * s + x] = Vp8DecTransforms.Clamp(left + a[x]);
+                            p[y * s + x] = Vp8Transforms.Clamp(left + a[x]);
                         }
                     }
 
                     break;
 
-                case Vp8DecTables.BVe:
+                case Vp8Tables.BVe:
                 {
                     var v0 = (byte)((c + 2 * a[0] + a[1] + 2) >> 2);
                     var v1 = (byte)((a[0] + 2 * a[1] + a[2] + 2) >> 2);
@@ -400,7 +400,7 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.BHe:
+                case Vp8Tables.BHe:
                 {
                     *(uint*)p = 0x01010101u * (uint)((c + 2 * l0 + l1 + 2) >> 2);
                     *(uint*)(p + s) = 0x01010101u * (uint)((l0 + 2 * l1 + l2 + 2) >> 2);
@@ -409,7 +409,7 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.BLd:
+                case Vp8Tables.BLd:
                 {
                     var p0 = (byte)((a[0] + 2 * a[1] + a[2] + 2) >> 2);
                     var p1 = (byte)((a[1] + 2 * a[2] + a[3] + 2) >> 2);
@@ -425,7 +425,7 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.BRd:
+                case Vp8Tables.BRd:
                 {
                     var p0 = (byte)((l0 + 2 * c + a[0] + 2) >> 2);
                     var p1 = (byte)((c + 2 * a[0] + a[1] + 2) >> 2);
@@ -441,7 +441,7 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.BVr:
+                case Vp8Tables.BVr:
                 {
                     var p0 = (byte)((c + a[0] + 1) >> 1);
                     var p1 = (byte)((a[0] + a[1] + 1) >> 1);
@@ -460,7 +460,7 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.BVl:
+                case Vp8Tables.BVl:
                 {
                     var p0 = (byte)((a[0] + a[1] + 1) >> 1);
                     var p1 = (byte)((a[1] + a[2] + 1) >> 1);
@@ -479,7 +479,7 @@ internal sealed partial class Vp8Decoder
                     break;
                 }
 
-                case Vp8DecTables.BHd:
+                case Vp8Tables.BHd:
                 {
                     var p0 = (byte)((l0 + c + 1) >> 1);
                     var p1 = (byte)((l0 + 2 * c + a[0] + 2) >> 2);

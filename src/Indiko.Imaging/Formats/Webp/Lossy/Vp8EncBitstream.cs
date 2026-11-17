@@ -14,8 +14,8 @@ internal static unsafe class Vp8EncBitstream
     /// </summary>
     public static void ChooseProbabilities(int[] counts, byte[] probs)
     {
-        var defaults = Vp8EncTables.DefaultCoeffProbs;
-        var update = Vp8EncTables.CoeffUpdateProbs;
+        var defaults = Vp8Tables.DefaultCoefficientProbabilities;
+        var update = Vp8Tables.CoefficientUpdateProbabilities;
         for (var i = 0; i < 1056; i++)
         {
             long n0 = counts[2 * i];
@@ -140,8 +140,8 @@ internal static unsafe class Vp8EncBitstream
 
         header.PutBit(1, 128); // refresh entropy probabilities
 
-        var defaults = Vp8EncTables.DefaultCoeffProbs;
-        var update = Vp8EncTables.CoeffUpdateProbs;
+        var defaults = Vp8Tables.DefaultCoefficientProbabilities;
+        var update = Vp8Tables.CoefficientUpdateProbabilities;
         for (var i = 0; i < 1056; i++)
         {
             var changed = probs[i] != defaults[i];

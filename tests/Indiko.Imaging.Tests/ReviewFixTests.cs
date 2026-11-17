@@ -87,12 +87,12 @@ public sealed class ReviewFixTests
                 pred[i] = (byte)random.Next(256);
             }
 
-            Vp8EncDsp.InverseTransformAdd(coeffs, pred, 4, a, 4);
-            Vp8EncDsp.InverseTransformAddScalar(coeffs, pred, 4, b, 4);
+            Vp8Transforms.Add(coeffs, pred, 4, a, 4);
+            Vp8Transforms.AddScalar(coeffs, pred, 4, b, 4);
             Assert.True(new Span<byte>(a, 16).SequenceEqual(new Span<byte>(b, 16)), $"round {round}");
 
-            Vp8EncDsp.InverseWht(coeffs, wht);
-            Vp8DecTransforms.InverseWalsh(new ReadOnlySpan<short>(coeffs, 16), mb);
+            Vp8Transforms.InverseWalsh(coeffs, wht);
+            Vp8Transforms.InverseWalsh(new ReadOnlySpan<short>(coeffs, 16), mb);
             for (var i = 0; i < 16; i++)
             {
                 Assert.Equal(mb[16 * i], wht[i]);

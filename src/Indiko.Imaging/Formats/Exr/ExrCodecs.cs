@@ -12,6 +12,7 @@ using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using Indiko.Imaging.Compression;
 
 namespace Indiko.Imaging.Formats.Exr;
 
@@ -249,30 +250,8 @@ internal static class ExrCodecs
     /// <summary>Inflate a zlib stream into <paramref name="output"/>; returns the bytes written, or -1 if the stream is damaged.</summary>
     public static int Inflate(ReadOnlyMemory<byte> input, Span<byte> output)
     {
-        var stream = MemoryMarshal.TryGetArray(input, out var segment)
-            ? new MemoryStream(segment.Array!, segment.Offset, segment.Count, writable: false)
-            : new MemoryStream(input.ToArray(), writable: false);
-        try
-        {
-            using var zlib = new ZLibStream(stream, CompressionMode.Decompress);
-            var total = 0;
-            while (total < output.Length)
-            {
-                var n = zlib.Read(output[total..]);
-                if (n == 0)
-                {
-                    break;
-                }
-
-                total += n;
-            }
-
-            return total;
-        }
-        catch (InvalidDataException)
-        {
-            return -1;
-        }
+        var total = Zlib.Inflate(input, output, out var damaged);
+        return damaged ? -1 : total;
     }
 
     // ---- PXR24 ----

@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
+using Indiko.Imaging.Formats;
+using Indiko.Imaging.Formats.Tiff;
 using Indiko.Imaging.Processing;
 using System.Diagnostics.CodeAnalysis;
 
@@ -568,9 +570,8 @@ public sealed class ExifProfile
             throw new InvalidImageContentException("The EXIF block does not start with a TIFF header.");
         }
 
-        var profile = new ExifProfile { _bigEndian = data[0] == 'M' };
-        new Parser(profile, data, integrity == DecodeIntegrity.Strict).Run();
-        profile._original = data.ToArray();
+        var profile = new ExifProfile { _bigEndian = data[0] == 'M', _original = data.ToArray() };
+        new Parser(profile, profile._original, integrity == DecodeIntegrity.Strict).Run();
         return profile;
     }
 
@@ -592,9 +593,14 @@ public sealed class ExifProfile
         }
     }
 
-    private ref struct Parser(ExifProfile profile, ReadOnlySpan<byte> data, bool strict)
+/// <summary>
+    /// Reads the block's directories through <see cref="TiffReader"/>, which knows the structure;
+    /// this adds what EXIF means by it: which directory a pointer leads to, where the thumbnail
+    /// is, and what counts as damage.
+    /// </summary>
+    private sealed class Parser(ExifProfile profile, byte[] data, bool strict)
     {
-        private readonly ReadOnlySpan<byte> _data = data;
+        private readonly TiffReader _reader = new(ImageSource.FromMemory(data));
         private readonly HashSet<long> _visited = [];
         private long _ifd1;
         private long _exif = -1, _gps = -1, _interop = -1;
@@ -603,8 +609,7 @@ public sealed class ExifProfile
 
         public void Run()
         {
-            var first = U32(4);
-            ReadIfd(first, ExifIfd.Primary);
+            ReadIfd(_reader.FirstIfd, ExifIfd.Primary);
             if (_exif >= 0)
             {
                 ReadIfd(_exif, ExifIfd.Exif);
@@ -637,17 +642,9 @@ public sealed class ExifProfile
             profile.HadDamage = true;
         }
 
-        private readonly ushort U16(long at) => profile._bigEndian
-            ? BinaryPrimitives.ReadUInt16BigEndian(_data[(int)at..])
-            : BinaryPrimitives.ReadUInt16LittleEndian(_data[(int)at..]);
-
-        private readonly uint U32(long at) => profile._bigEndian
-            ? BinaryPrimitives.ReadUInt32BigEndian(_data[(int)at..])
-            : BinaryPrimitives.ReadUInt32LittleEndian(_data[(int)at..]);
-
         private void ReadIfd(long offset, ExifIfd kind)
         {
-            if (offset < 8 || offset + 2 > _data.Length)
+            if (offset < 8 || offset + 2 > data.Length)
             {
                 Damage($"the {kind} IFD offset {offset} lies outside the block.");
                 return;
@@ -659,34 +656,23 @@ public sealed class ExifProfile
                 return;
             }
 
-            int count = U16(offset);
-            var fits = (int)Math.Min(count, (_data.Length - offset - 2) / 12);
-            if (fits < count)
+            var ifd = _reader.ReadIfd(offset, message => Damage($"{kind} IFD: {message}"));
+            foreach (var entry in ifd.Entries)
             {
-                Damage($"the {kind} IFD at {offset} declares {count} entries, of which {fits} fit.");
-                count = fits;
-            }
-
-            for (var i = 0; i < count; i++)
-            {
-                ReadEntry(offset + 2 + i * 12L, kind);
+                ReadEntry(entry, kind);
             }
 
             if (kind == ExifIfd.Primary)
             {
-                var next = offset + 2 + count * 12L;
-                if (next + 4 <= _data.Length)
-                {
-                    _ifd1 = U32(next);
-                }
+                _ifd1 = ifd.Next;
             }
         }
 
-        private void ReadEntry(long entry, ExifIfd kind)
+        private void ReadEntry(TiffEntry entry, ExifIfd kind)
         {
-            var id = U16(entry);
-            var type = (ExifDataType)U16(entry + 2);
-            var count = U32(entry + 4);
+            var id = entry.Tag;
+            var type = (ExifDataType)entry.Type;
+            var count = entry.Count;
             var size = ExifValue.SizeOf(type);
             if (size == 0)
             {
@@ -695,30 +681,16 @@ public sealed class ExifProfile
                 return;
             }
 
-            var total = (long)count * size;
-            long at;
-            if (total <= 4)
+            var total = count * size;
+            var at = entry.ValueOffset;
+            if (at + total > data.Length)
             {
-                at = entry + 8;
-            }
-            else
-            {
-                at = U32(entry + 8);
-                if (at + total > _data.Length)
-                {
-                    Damage($"the value of tag 0x{id:X4} of the {kind} IFD ({total} bytes at {at}) runs past the end.");
-                    return;
-                }
-            }
-
-            var key = ExifTag.Key(kind, id);
-            if (profile._entries.ContainsKey(key))
-            {
-                Damage($"tag 0x{id:X4} appears twice in the {kind} IFD.");
+                Damage($"the value of tag 0x{id:X4} of the {kind} IFD ({total} bytes at {at}) runs past the end.");
                 return;
             }
 
-            var bytes = _data.Slice((int)at, (int)total);
+            var key = ExifTag.Key(kind, id);
+            var bytes = data.AsSpan((int)at, (int)total);
             var value = ExifValue.Read(type, (int)count, bytes, profile._bigEndian);
 
             // Directory pointers and the thumbnail's location are rebuilt on writing.
@@ -758,13 +730,13 @@ public sealed class ExifProfile
         {
             if (_thumbOffset >= 0 || _thumbLength >= 0)
             {
-                if (_thumbOffset <= 0 || _thumbLength <= 0 || _thumbOffset + _thumbLength > _data.Length)
+                if (_thumbOffset <= 0 || _thumbLength <= 0 || _thumbOffset + _thumbLength > data.Length)
                 {
                     Damage($"the thumbnail ({_thumbLength} bytes at {_thumbOffset}) lies outside the block.");
                     return;
                 }
 
-                profile._thumbnail = _data.Slice((int)_thumbOffset, (int)_thumbLength).ToArray();
+                profile._thumbnail = data.AsSpan((int)_thumbOffset, (int)_thumbLength).ToArray();
                 profile._thumbnailIsStrip = false;
                 return;
             }
@@ -774,7 +746,7 @@ public sealed class ExifProfile
                 var total = 0L;
                 for (var i = 0; i < offsets.Length; i++)
                 {
-                    if (offsets[i] < 0 || counts[i] < 0 || offsets[i] + counts[i] > _data.Length)
+                    if (offsets[i] < 0 || counts[i] < 0 || offsets[i] + counts[i] > data.Length)
                     {
                         Damage("a thumbnail strip lies outside the block.");
                         return;
@@ -787,7 +759,7 @@ public sealed class ExifProfile
                 var o = 0;
                 for (var i = 0; i < offsets.Length; i++)
                 {
-                    _data.Slice((int)offsets[i], (int)counts[i]).CopyTo(joined.AsSpan(o));
+                    data.AsSpan((int)offsets[i], (int)counts[i]).CopyTo(joined.AsSpan(o));
                     o += (int)counts[i];
                 }
 

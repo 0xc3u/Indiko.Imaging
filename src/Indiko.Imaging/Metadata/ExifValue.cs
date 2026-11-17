@@ -292,23 +292,7 @@ public sealed class ExifValue : IEquatable<ExifValue>
     }
 
     /// <summary>Reverse the byte order of every value of <paramref name="type"/> in place.</summary>
-    internal static void Swap(Span<byte> data, ExifDataType type)
-    {
-        var size = type switch
-        {
-            ExifDataType.Rational or ExifDataType.SRational => 4, // two 32-bit halves
-            _ => SizeOf(type),
-        };
-        if (size <= 1)
-        {
-            return;
-        }
-
-        for (var i = 0; i + size <= data.Length; i += size)
-        {
-            data.Slice(i, size).Reverse();
-        }
-    }
+    internal static void Swap(Span<byte> data, ExifDataType type) => Formats.Tiff.TiffType.Swap((ushort)type, data);
 
     /// <summary>A value read from a block: <paramref name="data"/> in the block's byte order.</summary>
     internal static ExifValue Read(ExifDataType type, int count, ReadOnlySpan<byte> data, bool bigEndian)

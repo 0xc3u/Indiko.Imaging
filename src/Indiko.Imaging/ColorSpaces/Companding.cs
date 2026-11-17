@@ -346,7 +346,7 @@ internal sealed class SrgbCompanding : Companding
 
     private readonly struct ExpandCurve : ICurve
     {
-        public double Scalar(double v) => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+        public double Scalar(double v) => SrgbTransfer.ToLinear(v);
 
         public Vector256<double> Vector(Vector256<double> v) =>
             Select(Vector256.LessThanOrEqual(v, Vector256.Create(0.04045)), v * (1 / 12.92), Pow((v + Vector256.Create(0.055)) * (1 / 1.055), 2.4));
@@ -354,7 +354,7 @@ internal sealed class SrgbCompanding : Companding
 
     private readonly struct CompressCurve : ICurve
     {
-        public double Scalar(double v) => v <= 0.0031308 ? v * 12.92 : 1.055 * Math.Pow(v, 1 / 2.4) - 0.055;
+        public double Scalar(double v) => SrgbTransfer.FromLinear(v);
 
         public Vector256<double> Vector(Vector256<double> v) =>
             Select(Vector256.LessThanOrEqual(v, Vector256.Create(0.0031308)), v * 12.92, Pow(v, 1 / 2.4) * 1.055 - Vector256.Create(0.055));
@@ -453,8 +453,8 @@ internal sealed class GammaCompanding : Companding
 /// <summary>CIE L* / 100.</summary>
 internal sealed class LStarCompanding : Companding
 {
-    private const double Epsilon = 216.0 / 24389.0;
-    private const double Kappa = 24389.0 / 27.0;
+    private const double Epsilon = LabMath.EpsilonExact;
+    private const double Kappa = LabMath.KappaExact;
 
     public LStarCompanding()
         : base("LStar", CompandingKind.LStar)

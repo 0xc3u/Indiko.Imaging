@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using Indiko.Imaging.Formats;
+using Indiko.Imaging.Formats.Tiff;
 using Indiko.Imaging.Processing;
 
 namespace Indiko.Imaging;
@@ -46,15 +48,19 @@ public sealed partial class Image
 }
 
 /// <summary>
-/// A small, bounds-checked reader for the orientation tag of IFD0 in a TIFF-structured EXIF block
-/// (TIFF 6.0 section 2; CIPA DC-008 section 4.6), in either byte order. Anything malformed reads
-/// as <see cref="ExifOrientation.Unknown"/>.
+/// The orientation tag of IFD0 in a TIFF-structured EXIF block (TIFF 6.0 section 2; CIPA DC-008
+/// section 4.6), in either byte order, and the few fields that change with it, patched in place.
+/// <see cref="TiffReader"/> reads the structure. Anything malformed reads as
+/// <see cref="ExifOrientation.Unknown"/> and is left alone.
 /// </summary>
 internal static class ExifOrientationTag
 {
     private const ushort OrientationTag = 0x0112;
-    private const ushort TypeShort = 3;
-    private const ushort TypeLong = 4;
+    private const ushort ImageWidthTag = 0x0100;
+    private const ushort ImageLengthTag = 0x0101;
+    private const ushort ExifIfdPointerTag = 0x8769;
+    private const ushort PixelXDimensionTag = 0xA002;
+    private const ushort PixelYDimensionTag = 0xA003;
 
     /// <summary>The orientation, and where its value lies in <paramref name="exif"/>.</summary>
     public static ExifOrientation Read(byte[]? exif, out int valueOffset, out bool bigEndian, out bool wide)
@@ -62,91 +68,15 @@ internal static class ExifOrientationTag
         valueOffset = -1;
         bigEndian = false;
         wide = false;
-        if (exif is null)
+        if (exif is null || Open(exif) is not { } block
+            || One(block.Ifd0, OrientationTag, block.Start, exactlyOne: false) is not { Value: >= 1 and <= 8 } field)
         {
             return ExifOrientation.Unknown;
         }
 
-        // Tolerate the "Exif\0\0" prefix of the JPEG APP1 segment.
-        var start = exif.AsSpan().StartsWith("Exif\0\0"u8) ? 6 : 0;
-        var tiff = exif.AsSpan(start);
-        if (tiff.Length < 8)
-        {
-            return ExifOrientation.Unknown;
-        }
-
-        if (tiff[0] == 'I' && tiff[1] == 'I')
-        {
-            bigEndian = false;
-        }
-        else if (tiff[0] == 'M' && tiff[1] == 'M')
-        {
-            bigEndian = true;
-        }
-        else
-        {
-            return ExifOrientation.Unknown;
-        }
-
-        var big = bigEndian;
-        if (U16(tiff, big, 2) != 42)
-        {
-            return ExifOrientation.Unknown;
-        }
-
-        var ifd = U32(tiff, big, 4);
-        if (ifd < 8 || ifd > (uint)tiff.Length - 2)
-        {
-            return ExifOrientation.Unknown;
-        }
-
-        var position = (int)ifd;
-        int count = U16(tiff, big, position);
-        for (var i = 0; i < count; i++)
-        {
-            var entry = position + 2 + i * 12;
-            if (entry + 12 > tiff.Length)
-            {
-                break;
-            }
-
-            if (U16(tiff, big, entry) != OrientationTag)
-            {
-                continue;
-            }
-
-            var type = U16(tiff, big, entry + 2);
-            if (U32(tiff, big, entry + 4) < 1 || type is not (TypeShort or TypeLong))
-            {
-                return ExifOrientation.Unknown;
-            }
-
-            // A single SHORT or LONG fits in the four-byte value field, left-justified.
-            wide = type == TypeLong;
-            var value = wide ? U32(tiff, big, entry + 8) : U16(tiff, big, entry + 8);
-            if (value is < 1 or > 8)
-            {
-                return ExifOrientation.Unknown;
-            }
-
-            valueOffset = start + entry + 8;
-            return (ExifOrientation)value;
-        }
-
-        return ExifOrientation.Unknown;
+        (valueOffset, bigEndian, wide) = (field.Offset, block.BigEndian, field.Wide);
+        return (ExifOrientation)field.Value;
     }
-
-    private static ushort U16(ReadOnlySpan<byte> data, bool bigEndian, int at) =>
-        bigEndian ? BinaryPrimitives.ReadUInt16BigEndian(data[at..]) : BinaryPrimitives.ReadUInt16LittleEndian(data[at..]);
-
-    private static uint U32(ReadOnlySpan<byte> data, bool bigEndian, int at) =>
-        bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(data[at..]) : BinaryPrimitives.ReadUInt32LittleEndian(data[at..]);
-
-    private const ushort ImageWidthTag = 0x0100;
-    private const ushort ImageLengthTag = 0x0101;
-    private const ushort ExifIfdPointerTag = 0x8769;
-    private const ushort PixelXDimensionTag = 0xA002;
-    private const ushort PixelYDimensionTag = 0xA003;
 
     /// <summary>
     /// A copy of <paramref name="exif"/> with the orientation value set to 1 and, when
@@ -156,17 +86,10 @@ internal static class ExifOrientationTag
     {
         var copy = (byte[])exif.Clone();
         WriteValue(copy.AsSpan(valueOffset), bigEndian, wide, 1);
-
-        if (swapDimensions)
+        if (swapDimensions && Open(exif) is { } block)
         {
-            var start = copy.AsSpan().StartsWith("Exif\0\0"u8) ? 6 : 0;
-            var tiff = copy.AsSpan(start);
-            var ifd0 = U32(tiff, bigEndian, 4);
-            SwapPair(tiff, bigEndian, ifd0, ImageWidthTag, ImageLengthTag);
-            if (FindEntry(tiff, bigEndian, ifd0, ExifIfdPointerTag) is var pointer and >= 0)
-            {
-                SwapPair(tiff, bigEndian, U32(tiff, bigEndian, pointer + 8), PixelXDimensionTag, PixelYDimensionTag);
-            }
+            SwapPair(copy, bigEndian, One(block.Ifd0, ImageWidthTag, block.Start), One(block.Ifd0, ImageLengthTag, block.Start));
+            SwapPair(copy, bigEndian, One(block.Exif, PixelXDimensionTag, block.Start), One(block.Exif, PixelYDimensionTag, block.Start));
         }
 
         return copy;
@@ -181,43 +104,102 @@ internal static class ExifOrientationTag
     /// </summary>
     public static byte[] SetDimensions(byte[] exif, int width, int height)
     {
-        var start = exif.AsSpan().StartsWith("Exif\0\0"u8) ? 6 : 0;
-        var tiff = exif.AsSpan(start);
-        if (tiff.Length < 8 || !(tiff.StartsWith("II\x2A\0"u8) || tiff.StartsWith("MM\0\x2A"u8)))
+        if (Open(exif) is not { } block)
         {
             return exif;
         }
 
-        var big = tiff[0] == 'M';
-        var ifd0 = U32(tiff, big, 4);
-        var exifIfd = FindEntry(tiff, big, ifd0, ExifIfdPointerTag) is var pointer and >= 0 ? U32(tiff, big, pointer + 8) : 0u;
         var targets = new[]
         {
-            (Ifd: ifd0, Tag: ImageWidthTag, Value: (uint)width),
-            (Ifd: ifd0, Tag: ImageLengthTag, Value: (uint)height),
-            (Ifd: exifIfd, Tag: PixelXDimensionTag, Value: (uint)width),
-            (Ifd: exifIfd, Tag: PixelYDimensionTag, Value: (uint)height),
+            (Field: One(block.Ifd0, ImageWidthTag, block.Start), Value: (uint)width),
+            (Field: One(block.Ifd0, ImageLengthTag, block.Start), Value: (uint)height),
+            (Field: One(block.Exif, PixelXDimensionTag, block.Start), Value: (uint)width),
+            (Field: One(block.Exif, PixelYDimensionTag, block.Start), Value: (uint)height),
         };
 
         byte[]? copy = null;
-        foreach (var (ifd, tag, value) in targets)
+        foreach (var (field, value) in targets)
         {
-            var entry = ifd == 0 ? -1 : FindEntry(tiff, big, ifd, tag);
-            if (entry < 0 || !TryReadValue(tiff, big, entry, out var wide, out var current) || current == value)
+            if (field is not { } f || f.Value == value)
             {
                 continue;
             }
 
-            if (!wide && value > ushort.MaxValue)
+            if (!f.Wide && value > ushort.MaxValue)
             {
-                return Rewrite(exif, start, width, height);
+                return Rewrite(exif, block.Start, width, height);
             }
 
             copy ??= (byte[])exif.Clone();
-            WriteValue(copy.AsSpan(start + entry + 8), big, wide, value);
+            WriteValue(copy.AsSpan(f.Offset), block.BigEndian, f.Wide, value);
         }
 
         return copy ?? exif;
+    }
+
+    /// <summary>A single SHORT or LONG field: where its value lies in the block, and the value.</summary>
+    private readonly record struct Field(int Offset, bool Wide, uint Value);
+
+    /// <summary>
+    /// The block's IFD0 and, when it has a readable one, its EXIF IFD; null when the block is not a
+    /// classic TIFF structure.
+    /// </summary>
+    private static (TiffIfd Ifd0, TiffIfd? Exif, bool BigEndian, int Start)? Open(byte[] exif)
+    {
+        // Tolerate the "Exif\0\0" prefix of the JPEG APP1 segment.
+        var start = exif.AsSpan().StartsWith("Exif\0\0"u8) ? 6 : 0;
+        try
+        {
+            var reader = new TiffReader(ImageSource.FromMemory(exif.AsMemory(start)));
+            if (reader.Big || reader.FirstIfd < 8)
+            {
+                return null;
+            }
+
+            var ifd0 = reader.ReadIfd(reader.FirstIfd, static _ => { });
+            TiffIfd? exifIfd = null;
+            if (One(ifd0, ExifIfdPointerTag, 0) is { Value: >= 8 } pointer && pointer.Value < reader.Length && pointer.Value != ifd0.Offset)
+            {
+                try
+                {
+                    exifIfd = reader.ReadIfd(pointer.Value, static _ => { });
+                }
+                catch (InvalidImageContentException)
+                {
+                    // Without its EXIF IFD the block is still worth patching.
+                }
+            }
+
+            return (ifd0, exifIfd, reader.BigEndian, start);
+        }
+        catch (InvalidImageContentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The field when it is SHORT or LONG and holds exactly one value (at least one when
+    /// <paramref name="exactlyOne"/> is false; the first is taken), with its place in the whole block.
+    /// </summary>
+    private static Field? One(TiffIfd? ifd, ushort tag, int start, bool exactlyOne = true)
+    {
+        if (ifd is null || !ifd.TryGet(tag, out var e) || e.Type is not (TiffType.Short or TiffType.Long)
+            || (exactlyOne ? e.Count != 1 : e.Count < 1))
+        {
+            return null;
+        }
+
+        var wide = e.Type == TiffType.Long;
+        var size = wide ? 4 : 2;
+        Span<byte> b = stackalloc byte[4];
+        if (ifd.Reader.Source.ReadAt(e.ValueOffset, b[..size]) != size)
+        {
+            return null;
+        }
+
+        var value = wide ? ifd.Reader.U32(b) : ifd.Reader.U16(b);
+        return new Field(start + (int)e.ValueOffset, wide, value);
     }
 
     private static byte[] Rewrite(byte[] exif, int start, int width, int height)
@@ -244,66 +226,19 @@ internal static class ExifOrientationTag
     }
 
     /// <summary>
-    /// Exchange the values of two single-value SHORT or LONG entries of one IFD. Each keeps its own
-    /// type; when a value does not fit the other entry's type, the pair is left as it is rather than
-    /// written wrongly. Missing or malformed entries are ignored.
+    /// Exchange the values of two single-value SHORT or LONG fields. Each keeps its own type; when
+    /// a value does not fit the other field's type, the pair is left as it is rather than written
+    /// wrongly. A missing field leaves the pair alone.
     /// </summary>
-    private static void SwapPair(Span<byte> tiff, bool big, uint ifd, ushort first, ushort second)
+    private static void SwapPair(Span<byte> block, bool bigEndian, Field? first, Field? second)
     {
-        var a = FindEntry(tiff, big, ifd, first);
-        var b = FindEntry(tiff, big, ifd, second);
-        if (a < 0 || b < 0 || !TryReadValue(tiff, big, a, out var aWide, out var aValue) || !TryReadValue(tiff, big, b, out var bWide, out var bValue))
+        if (first is not { } a || second is not { } b || (!a.Wide && b.Value > ushort.MaxValue) || (!b.Wide && a.Value > ushort.MaxValue))
         {
             return;
         }
 
-        if ((!aWide && bValue > ushort.MaxValue) || (!bWide && aValue > ushort.MaxValue))
-        {
-            return;
-        }
-
-        WriteValue(tiff[(a + 8)..], big, aWide, bValue);
-        WriteValue(tiff[(b + 8)..], big, bWide, aValue);
-    }
-
-    /// <summary>The offset of the entry with <paramref name="tag"/> in the IFD at <paramref name="ifd"/>, or -1.</summary>
-    private static int FindEntry(ReadOnlySpan<byte> tiff, bool big, uint ifd, ushort tag)
-    {
-        if (ifd < 8 || ifd > (uint)tiff.Length - 2)
-        {
-            return -1;
-        }
-
-        int count = U16(tiff, big, (int)ifd);
-        for (var i = 0; i < count; i++)
-        {
-            var entry = (int)ifd + 2 + i * 12;
-            if (entry + 12 > tiff.Length)
-            {
-                return -1;
-            }
-
-            if (U16(tiff, big, entry) == tag)
-            {
-                return entry;
-            }
-        }
-
-        return -1;
-    }
-
-    private static bool TryReadValue(ReadOnlySpan<byte> tiff, bool big, int entry, out bool wide, out uint value)
-    {
-        var type = U16(tiff, big, entry + 2);
-        wide = type == TypeLong;
-        value = 0;
-        if (U32(tiff, big, entry + 4) != 1 || type is not (TypeShort or TypeLong))
-        {
-            return false;
-        }
-
-        value = wide ? U32(tiff, big, entry + 8) : U16(tiff, big, entry + 8);
-        return true;
+        WriteValue(block[a.Offset..], bigEndian, a.Wide, b.Value);
+        WriteValue(block[b.Offset..], bigEndian, b.Wide, a.Value);
     }
 
     private static void WriteValue(Span<byte> target, bool bigEndian, bool wide, uint value)

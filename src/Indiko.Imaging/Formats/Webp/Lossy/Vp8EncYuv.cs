@@ -38,8 +38,8 @@ internal static unsafe class Vp8EncYuv
             var r = row0[xa] + row0[xb] + row1[xa] + row1[xb];
             var g = row0[xa + 1] + row0[xb + 1] + row1[xa + 1] + row1[xb + 1];
             var b = row0[xa + 2] + row0[xb + 2] + row1[xa + 2] + row1[xb + 2];
-            u[x] = Vp8EncDsp.Clamp255((UR * r + UG * g + UB * b + (128 << 18) + (1 << 17)) >> 18);
-            v[x] = Vp8EncDsp.Clamp255((VR * r + VG * g + VB * b + (128 << 18) + (1 << 17)) >> 18);
+            u[x] = Vp8Transforms.Clamp((UR * r + UG * g + UB * b + (128 << 18) + (1 << 17)) >> 18);
+            v[x] = Vp8Transforms.Clamp((VR * r + VG * g + VB * b + (128 << 18) + (1 << 17)) >> 18);
         }
     }
 

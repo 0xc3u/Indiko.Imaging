@@ -4,6 +4,7 @@ using Indiko.Imaging.Formats.Jpeg;
 using Indiko.Imaging.Formats.Png;
 using Indiko.Imaging.Formats.Tiff;
 using Indiko.Imaging.Icc;
+using Indiko.Imaging.ColorSpaces;
 
 namespace Indiko.Imaging.Tests;
 
@@ -26,9 +27,9 @@ public sealed class IccTests
         p.SetTag(IccTags.ProfileDescription, new IccTextDescriptionTag("Wide RGB (test)", "Wide RGB (test)", 0x656E5553));
         p.SetTag(IccTags.Copyright, new IccTextTag("No copyright"));
         p.SetTag(IccTags.MediaWhitePoint, new IccXyzTag(IccXyz.D50));
-        p.SetTag(IccTags.RedColorant, new IccXyzTag(new IccXyz(m[0], m[3], m[6])));
-        p.SetTag(IccTags.GreenColorant, new IccXyzTag(new IccXyz(m[1], m[4], m[7])));
-        p.SetTag(IccTags.BlueColorant, new IccXyzTag(new IccXyz(m[2], m[5], m[8])));
+        p.SetTag(IccTags.RedColorant, new IccXyzTag(new IccXyz(m.M11, m.M21, m.M31)));
+        p.SetTag(IccTags.GreenColorant, new IccXyzTag(new IccXyz(m.M12, m.M22, m.M32)));
+        p.SetTag(IccTags.BlueColorant, new IccXyzTag(new IccXyz(m.M13, m.M23, m.M33)));
         var trc = IccCurveTag.FromGamma(563 / 256.0);
         p.SetTag(IccTags.RedTrc, trc);
         p.SetTag(IccTags.GreenTrc, trc);
@@ -36,15 +37,19 @@ public sealed class IccTests
         return p;
     }
 
+    private static Matrix3x3 Matrix(double[] m) => new(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]);
+
+    private static double[] Inverse(double[] m) => Matrix(m).Invert().ToRowMajor();
+
     private static double[] AdobeMatrix()
     {
-        var m = IccMath.RgbToD50(0.64, 0.33, 0.21, 0.71, 0.15, 0.06, D65);
+        var m = IccMath.RgbToD50(0.64, 0.33, 0.21, 0.71, 0.15, 0.06, D65).ToRowMajor();
         return [.. m.Select(v => IccFixed.FromS15Fixed16(IccFixed.ToS15Fixed16(v)))];
     }
 
     private static double[] SrgbMatrix()
     {
-        var m = IccMath.RgbToD50(0.64, 0.33, 0.30, 0.60, 0.15, 0.06, D65);
+        var m = IccMath.RgbToD50(0.64, 0.33, 0.30, 0.60, 0.15, 0.06, D65).ToRowMajor();
         return [.. m.Select(v => IccFixed.FromS15Fixed16(IccFixed.ToS15Fixed16(v)))];
     }
 
@@ -78,7 +83,7 @@ public sealed class IccTests
         var lin = new double[3];
         for (var i = 0; i < 3; i++)
         {
-            lin[i] = IccProfile.SrgbToLinear(Math.Clamp(srgb[i], 0, 1));
+            lin[i] = ColorSpaces.SrgbTransfer.ToLinear(Math.Clamp(srgb[i], 0, 1));
         }
 
         for (var r = 0; r < 3; r++)
@@ -89,7 +94,7 @@ public sealed class IccTests
 
     private static void XyzToSrgb(ReadOnlySpan<float> xyz, Span<float> srgb)
     {
-        var inv = IccMath.Invert(SrgbMatrix())!;
+        var inv = Inverse(SrgbMatrix());
         var (x, y, z) = (xyz[0], xyz[1], xyz[2]); // the spans may be the same memory
         for (var r = 0; r < 3; r++)
         {
@@ -159,7 +164,7 @@ public sealed class IccTests
         p.SetTag(IccTags.AToB0, new IccLutABTag(true, 4, 3, [id, id, id], aCurves: [id, id, id, id], clut: toXyz));
 
         // PCS to device: the matrix takes XYZ to linear light, M curves encode it, the CLUT finds ink.
-        var inv = IccMath.Invert(SrgbMatrix())!;
+        var inv = Inverse(SrgbMatrix());
         double[] matrix = [.. inv.Select(v => v * IccMath.XyzScale), 0, 0, 0];
         var encode = IccCurveTag.Sample(SrgbEncode, 256);
         var fromRgb = IccClut.Sample(3, 17, 4, (rgb, cmyk) =>
@@ -200,7 +205,7 @@ public sealed class IccTests
             new IccFormulaSegment(0, 1 / 2.4f, MathF.Pow(1.055f, 2.4f), 0, -0.055f));
 
         var m = SrgbMatrix();
-        var inv = IccMath.Invert(m)!;
+        var inv = Inverse(m);
         var identityClut = new IccClutElement(IccClut.Sample(3, 2, 3, (i, o) => i.CopyTo(o), precision: 4));
         p.SetTag(IccTags.DToB0, new IccMultiProcessElementsTag(3, 3,
             new IccCurveSetElement(decode, decode, decode),
@@ -222,7 +227,7 @@ public sealed class IccTests
         p.RenderingIntent = IccRenderingIntent.Saturation;
         p.Creator = IccSignature.FromString("test");
         p.SetTag(IccTags.ProfileDescription, new IccMultiLocalizedUnicodeTag(new IccLocalizedString("en", "US", "Everything"), new IccLocalizedString("de", "DE", "Alles ä")));
-        p.SetTag(IccTags.ChromaticAdaptation, new IccS15Fixed16ArrayTag(IccMath.BradfordAdaptation(D65, IccXyz.D50)));
+        p.SetTag(IccTags.ChromaticAdaptation, new IccS15Fixed16ArrayTag(IccMath.BradfordAdaptation(D65, IccXyz.D50).ToRowMajor()));
         p.SetTag(IccTags.Measurement, new IccMeasurementTag(1, new IccXyz(0, 0, 0), 2, 0.01, 2));
         p.SetTag(IccTags.ViewingConditions, new IccViewingConditionsTag(new IccXyz(19.6, 20.3, 16.8), new IccXyz(3.9, 4.1, 3.4), 1));
         p.SetTag(IccTags.Technology, new IccSignatureTag(IccSignature.FromString("CRT ")));
@@ -348,7 +353,7 @@ public sealed class IccTests
         for (var i = 0; i <= 100; i++)
         {
             var v = i / 100.0;
-            Assert.Equal(IccProfile.SrgbToLinear(v), IccParametricCurveTag.Srgb.Evaluate(v), 1e-5);
+            Assert.Equal(ColorSpaces.SrgbTransfer.ToLinear(v), IccParametricCurveTag.Srgb.Evaluate(v), 1e-5);
         }
 
         IccParametricCurveTag[] curves =
@@ -735,7 +740,7 @@ public sealed class IccTests
         var fast = new IccTransform(AdobeLike(), IccProfile.CreateSrgb(), IccRenderingIntent.RelativeColorimetric);
         Assert.Equal("matrix/TRC → matrix/TRC", t.Source);
         var adobe = AdobeMatrix();
-        var inv = IccMath.Invert(SrgbMatrix())!;
+        var inv = Inverse(SrgbMatrix());
         var random = new Random(3);
         var gamma = 563 / 256.0;
         var worstFast = 0.0;
@@ -743,8 +748,8 @@ public sealed class IccTests
         {
             float[] rgb = [(float)random.NextDouble(), (float)random.NextDouble(), (float)random.NextDouble()];
             var lin = rgb.Select(v => Math.Pow(v, gamma)).ToArray();
-            var (x, y, z) = IccMath.Apply(adobe, lin[0], lin[1], lin[2]);
-            var (r, g, b) = IccMath.Apply(inv, x, y, z);
+            var (x, y, z) = Matrix(adobe).Transform(lin[0], lin[1], lin[2]);
+            var (r, g, b) = Matrix(inv).Transform(x, y, z);
             double[] expected = [SrgbEncode(Math.Clamp(r, 0, 1)), SrgbEncode(Math.Clamp(g, 0, 1)), SrgbEncode(Math.Clamp(b, 0, 1))];
             var actual = new float[3];
             t.TransformExact(rgb, actual, 1);
@@ -918,8 +923,8 @@ public sealed class IccTests
         Assert.All(r, v => Assert.Equal(1f, v, 1e-3f));
 
         // Absolute: paper white is (wtpt / D50) times the PCS white, so its XYZ is the wtpt itself.
-        var inv = IccMath.Invert(SrgbMatrix())!;
-        var (lr, lg, lb) = IccMath.Apply(inv, paper.X, paper.Y, paper.Z);
+        var inv = Inverse(SrgbMatrix());
+        var (lr, lg, lb) = Matrix(inv).Transform(paper.X, paper.Y, paper.Z);
         Assert.Equal(SrgbEncode(lr), a[0], 3e-3);
         Assert.Equal(SrgbEncode(lg), a[1], 3e-3);
         Assert.Equal(SrgbEncode(Math.Clamp(lb, 0, 1)), a[2], 3e-3);
@@ -971,7 +976,7 @@ public sealed class IccTests
         var back = new IccTransform(IccProfile.CreateSrgb(), Gray18());
         var grey = new float[1];
         back.Transform([0.5f, 0.5f, 0.5f], grey, 1);
-        Assert.Equal(Math.Pow(IccProfile.SrgbToLinear(0.5), 1 / 1.8), grey[0], 2e-3);
+        Assert.Equal(Math.Pow(ColorSpaces.SrgbTransfer.ToLinear(0.5), 1 / 1.8), grey[0], 2e-3);
     }
 
     [Fact]

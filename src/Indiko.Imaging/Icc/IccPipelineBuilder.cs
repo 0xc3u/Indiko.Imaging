@@ -1,3 +1,5 @@
+using Indiko.Imaging.ColorSpaces;
+
 namespace Indiko.Imaging.Icc;
 
 /// <summary>
@@ -63,7 +65,7 @@ internal static class IccPipelineBuilder
 
         if (MatrixTrc(p) is var (matrix, curves))
         {
-            var pipeline = new IccPipeline(3).Add(new MatrixStage(3, 3, matrix, null, clip: false));
+            var pipeline = new IccPipeline(3).Add(new MatrixStage(3, 3, matrix.ToRowMajor(), null, clip: false));
             return new Half(pipeline, curves, false, false, "matrix/TRC");
         }
 
@@ -99,9 +101,9 @@ internal static class IccPipelineBuilder
 
         if (MatrixTrc(p) is var (matrix, curves))
         {
-            var inverse = IccMath.Invert(matrix) ?? throw new InvalidImageContentException("The ICC profile's colorant matrix cannot be inverted.");
+            var inverse = matrix.TryInvert(1e-12) ?? throw new InvalidImageContentException("The ICC profile's colorant matrix cannot be inverted.");
             // No clipping here: the inverse curves clip their input to 0..1.
-            var pipeline = new IccPipeline(3).Add(new MatrixStage(3, 3, inverse, null, clip: false));
+            var pipeline = new IccPipeline(3).Add(new MatrixStage(3, 3, inverse.ToRowMajor(), null, clip: false));
             return new Half(pipeline, curves, false, false, "matrix/TRC");
         }
 
@@ -169,7 +171,7 @@ internal static class IccPipelineBuilder
         static bool Usable(IccTagData? t) => t is IccLutTag or IccLutABTag || t is IccMultiProcessElementsTag { IsSupported: true };
     }
 
-    private static (double[] Matrix, IccCurveData[] Curves)? MatrixTrc(IccProfile p)
+    private static (Matrix3x3 Matrix, IccCurveData[] Curves)? MatrixTrc(IccProfile p)
     {
         if (p.GetTag(IccTags.RedColorant) is IccXyzTag { Values.Count: > 0 } r
             && p.GetTag(IccTags.GreenColorant) is IccXyzTag { Values.Count: > 0 } g
@@ -179,7 +181,7 @@ internal static class IccPipelineBuilder
             && p.GetTag(IccTags.BlueTrc) is IccCurveData bc)
         {
             var (rx, gx, bx) = (r.Values[0], g.Values[0], b.Values[0]);
-            return ([rx.X, gx.X, bx.X, rx.Y, gx.Y, bx.Y, rx.Z, gx.Z, bx.Z], [rc, gc, bc]);
+            return (new Matrix3x3(rx.X, gx.X, bx.X, rx.Y, gx.Y, bx.Y, rx.Z, gx.Z, bx.Z), [rc, gc, bc]);
         }
 
         return null;

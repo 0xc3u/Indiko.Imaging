@@ -86,6 +86,24 @@ internal static class TiffType
         Rational or SRational or Double or Long8 or SLong8 or Ifd8 => 8,
         _ => 1,
     };
+
+    /// <summary>
+    /// Reverse the byte order of every value of <paramref name="type"/> in place. A rational is two
+    /// 32-bit words, each turned on its own.
+    /// </summary>
+    public static void Swap(ushort type, Span<byte> values)
+    {
+        var size = type is Rational or SRational ? 4 : Size(type);
+        if (size == 1)
+        {
+            return;
+        }
+
+        for (var i = 0; i + size <= values.Length; i += size)
+        {
+            values.Slice(i, size).Reverse();
+        }
+    }
 }
 
 /// <summary>One directory entry: where its values are, not the values.</summary>
@@ -212,12 +230,22 @@ internal sealed class TiffReader
     }
 
     /// <summary>Read the directory at <paramref name="offset"/>.</summary>
-    public TiffIfd ReadIfd(long offset)
+    /// <exception cref="InvalidImageContentException">The directory does not fit the file or has too many entries.</exception>
+    public TiffIfd ReadIfd(long offset) => ReadIfd(offset, null);
+
+    /// <summary>
+    /// Read the directory at <paramref name="offset"/>. With <paramref name="damage"/>, a directory
+    /// that declares more entries than the data holds keeps those that fit, and that and duplicate
+    /// tags are reported to it; without, the first is an error.
+    /// </summary>
+    /// <exception cref="InvalidImageContentException">The directory's count cannot be read, or (without <paramref name="damage"/>) it does not fit.</exception>
+    public TiffIfd ReadIfd(long offset, Action<string>? damage)
     {
         Span<byte> b = stackalloc byte[8];
         long count;
         long start;
         int entrySize;
+        var clipped = false;
         if (Big)
         {
             Source.ReadExactlyAt(offset, b);
@@ -235,7 +263,15 @@ internal sealed class TiffReader
 
         if (count > MaxEntries || start + count * entrySize > Length)
         {
-            throw new InvalidImageContentException($"The TIFF directory at offset {offset} is invalid.");
+            if (damage is null)
+            {
+                throw new InvalidImageContentException($"The TIFF directory at offset {offset} is invalid.");
+            }
+
+            var fits = Math.Max(0, Math.Min(MaxEntries, (Length - start) / entrySize));
+            damage($"the directory at {offset} declares {count} entries, of which {fits} are read.");
+            count = fits;
+            clipped = true;
         }
 
         Span<byte> block = count * entrySize <= 1024 ? stackalloc byte[(int)(count * entrySize)] : new byte[count * entrySize];
@@ -261,11 +297,15 @@ internal sealed class TiffReader
             // TIFF requires ascending tags; tolerate files that break it, keeping the first of duplicates.
             var ordered = entries.Select((e, i) => (Entry: e, Index: i)).OrderBy(p => p.Entry.Tag).ThenBy(p => p.Index).Select(p => p.Entry).ToArray();
             entries = ordered.Where((e, i) => i == 0 || ordered[i - 1].Tag != e.Tag).ToArray();
+            if (entries.Length < ordered.Length)
+            {
+                damage?.Invoke($"the directory at {offset} holds a tag twice.");
+            }
         }
 
         long next;
         var tail = start + count * entrySize;
-        if (tail + (Big ? 8 : 4) <= Length)
+        if (!clipped && tail + (Big ? 8 : 4) <= Length)
         {
             Source.ReadExactlyAt(tail, b[..(Big ? 8 : 4)]);
             next = Big ? (long)Math.Min(U64(b), long.MaxValue) : U32(b);

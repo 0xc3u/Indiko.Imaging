@@ -148,7 +148,7 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
         Assert.Equal(0, d.Literal(1)); // no segmentation with one segment
         Assert.Equal(0, d.Literal(1)); // normal filter
         var quant = Vp8EncAnalysis.QualityToQuant(75);
-        Assert.Equal((int)Math.Round(0.6 * 0.4 * Vp8EncTables.AcQuant[quant]), d.Literal(6));
+        Assert.Equal((int)Math.Round(0.6 * 0.4 * Vp8Tables.AcQuantizer[quant]), d.Literal(6));
         Assert.Equal(5, d.Literal(3)); // sharpness
         Assert.Equal(0, d.Literal(1)); // no mode or reference filter deltas
         Assert.Equal(0, d.Literal(2)); // one token partition
@@ -217,7 +217,7 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
             }
 
             Vp8EncDsp.ForwardTransform(src, 4, pred, 4, coeffs);
-            Vp8EncDsp.InverseTransformAdd(coeffs, pred, 4, rec, 4);
+            Vp8Transforms.Add(coeffs, pred, 4, rec, 4);
             for (var i = 0; i < 16; i++)
             {
                 var e = Math.Abs(rec[i] - src[i]);
@@ -259,8 +259,8 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
                 a[i] = (short)random.Next(-2100, 2101);
             }
 
-            Vp8EncDsp.InverseTransformAdd(a, pred, 4, ra, 4);
-            Vp8EncDsp.InverseTransformAddScalar(a, pred, 4, rb, 4);
+            Vp8Transforms.Add(a, pred, 4, ra, 4);
+            Vp8Transforms.AddScalar(a, pred, 4, rb, 4);
             Assert.True(new Span<byte>(ra, 16).SequenceEqual(new Span<byte>(rb, 16)));
         }
     }
@@ -274,7 +274,7 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
         var rec = stackalloc byte[16];
         coeffs[0] = 40;
         new Span<byte>(pred, 16).Fill(100);
-        Vp8EncDsp.InverseTransformAdd(coeffs, pred, 4, rec, 4);
+        Vp8Transforms.Add(coeffs, pred, 4, rec, 4);
         Assert.All(new Span<byte>(rec, 16).ToArray(), v => Assert.Equal(105, v));
     }
 
@@ -295,7 +295,7 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
             }
 
             Vp8EncDsp.ForwardWht(input, y2);
-            Vp8EncDsp.InverseWht(y2, back);
+            Vp8Transforms.InverseWalsh(y2, back);
             for (var i = 0; i < 16; i++)
             {
                 var e = Math.Abs(back[i] - input[i]);
@@ -319,12 +319,12 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
         var input = stackalloc short[16];
         var output = stackalloc short[16];
         input[0] = 16;
-        Vp8EncDsp.InverseWht(input, output);
+        Vp8Transforms.InverseWalsh(input, output);
         Assert.All(new Span<short>(output, 16).ToArray(), v => Assert.Equal(2, v));
 
         new Span<short>(input, 16).Clear();
         input[1] = 16;
-        Vp8EncDsp.InverseWht(input, output);
+        Vp8Transforms.InverseWalsh(input, output);
         for (var i = 0; i < 16; i++)
         {
             Assert.Equal((i & 3) < 2 ? 2 : -2, output[i]);
@@ -490,7 +490,7 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
     public void RecordedTokensWriteTheSameBytesAsDirectBools()
     {
         var random = new Random(9);
-        var probs = Vp8EncTables.DefaultCoeffProbs.ToArray();
+        var probs = Vp8Tables.DefaultCoefficientProbabilities.ToArray();
         var buffer = new Vp8EncTokenBuffer();
         var direct = new Vp8EncBoolWriter(16);
         for (var i = 0; i < 20000; i++)
@@ -519,7 +519,7 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
     private static short[] ReadBlock(BoolDecoder d, byte[] probs, int first, int type, int ctx)
     {
         var levels = new short[16];
-        var bands = Vp8EncTables.Bands;
+        var bands = Vp8Tables.Bands;
         var n = first;
         var afterZero = false;
         while (n < 16)
@@ -549,15 +549,15 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
             }
             else if (d.Read(probs[p + 6]) == 0)
             {
-                v = d.Read(probs[p + 7]) == 0 ? 5 + Extra(d, Vp8EncTables.Cat1Probs) : 7 + Extra(d, Vp8EncTables.Cat2Probs);
+                v = d.Read(probs[p + 7]) == 0 ? 5 + Extra(d, Vp8Tables.Cat1) : 7 + Extra(d, Vp8Tables.Cat2);
             }
             else if (d.Read(probs[p + 8]) == 0)
             {
-                v = d.Read(probs[p + 9]) == 0 ? 11 + Extra(d, Vp8EncTables.Cat3Probs) : 19 + Extra(d, Vp8EncTables.Cat4Probs);
+                v = d.Read(probs[p + 9]) == 0 ? 11 + Extra(d, Vp8Tables.Cat3) : 19 + Extra(d, Vp8Tables.Cat4);
             }
             else
             {
-                v = d.Read(probs[p + 10]) == 0 ? 35 + Extra(d, Vp8EncTables.Cat5Probs) : 67 + Extra(d, Vp8EncTables.Cat6Probs);
+                v = d.Read(probs[p + 10]) == 0 ? 35 + Extra(d, Vp8Tables.Cat5) : 67 + Extra(d, Vp8Tables.Cat6);
             }
 
             levels[n] = (short)(d.Read(128) == 1 ? -v : v);
@@ -584,7 +584,7 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
     public void TokensRoundTripThroughTheCoefficientTree()
     {
         var random = new Random(13);
-        var probs = Vp8EncTables.DefaultCoeffProbs.ToArray();
+        var probs = Vp8Tables.DefaultCoefficientProbabilities.ToArray();
         var counts = new int[1056 * 2];
         var buffer = new Vp8EncTokenBuffer();
         var blocks = new List<(short[] Levels, int First, int Type, int Ctx)>();
@@ -664,7 +664,7 @@ public sealed unsafe class Vp8EncoderTests(ITestOutputHelper output)
         {
             var quant = random.Next(128);
             var y2 = random.Next(2) == 0;
-            matrix.Set(Vp8EncTables.DcQuant[quant] * (y2 ? 2 : 1), Vp8EncTables.AcQuant[quant], random.Next(1 << 17), random.Next(1 << 17));
+            matrix.Set(Vp8Tables.DcQuantizer[quant] * (y2 ? 2 : 1), Vp8Tables.AcQuantizer[quant], random.Next(1 << 17), random.Next(1 << 17));
             for (var i = 0; i < 16; i++)
             {
                 coeffs[i] = (short)random.Next(y2 ? -16320 : -2600, y2 ? 16321 : 2601);

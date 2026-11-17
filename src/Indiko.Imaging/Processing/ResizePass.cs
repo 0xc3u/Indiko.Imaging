@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using Indiko.Imaging.Conversion;
 using Indiko.Imaging.Memory;
+using Indiko.Imaging.ColorSpaces;
 
 namespace Indiko.Imaging.Processing;
 
@@ -499,9 +500,9 @@ internal sealed class LightTransfer
 {
     private const int OutputTableSize = 1 << 14;
     private static readonly Lazy<float[]> ByteToLinear = new(() =>
-        Enumerable.Range(0, 256).Select(i => (float)SrgbToLinear(i / 255.0)).ToArray());
+        Enumerable.Range(0, 256).Select(i => (float)SrgbTransfer.ToLinear(i / 255.0)).ToArray());
     private static readonly Lazy<float[]> LinearToSrgbTable = new(() =>
-        Enumerable.Range(0, OutputTableSize + 1).Select(i => (float)LinearToSrgb((double)i / OutputTableSize)).ToArray());
+        Enumerable.Range(0, OutputTableSize + 1).Select(i => (float)SrgbTransfer.FromLinear((double)i / OutputTableSize)).ToArray());
 
     private readonly bool _linear;
 
@@ -530,9 +531,9 @@ internal sealed class LightTransfer
 
         for (var i = 0; i < rgba.Length; i += 4)
         {
-            rgba[i] = (float)SrgbToLinear(rgba[i]);
-            rgba[i + 1] = (float)SrgbToLinear(rgba[i + 1]);
-            rgba[i + 2] = (float)SrgbToLinear(rgba[i + 2]);
+            rgba[i] = (float)SrgbTransfer.ToLinear(rgba[i]);
+            rgba[i + 1] = (float)SrgbTransfer.ToLinear(rgba[i + 1]);
+            rgba[i + 2] = (float)SrgbTransfer.ToLinear(rgba[i + 2]);
         }
     }
 
@@ -558,7 +559,7 @@ internal sealed class LightTransfer
     {
         if (!(v >= 0 && v <= 1))
         {
-            return float.IsNaN(v) ? v : (float)LinearToSrgb(v);
+            return float.IsNaN(v) ? v : (float)SrgbTransfer.FromLinear(v);
         }
 
         var x = v * OutputTableSize;
@@ -570,12 +571,4 @@ internal sealed class LightTransfer
 
         return table[i] + (table[i + 1] - table[i]) * (x - i);
     }
-
-    public static double SrgbToLinear(double v) =>
-        v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
-
-    public static double LinearToSrgb(double v) =>
-        v <= 0.0031308 ? v * 12.92 : 1.055 * Math.Pow(v, 1 / 2.4) - 0.055;
-
-    // Below zero both directions continue the linear segment, so the pair stays an exact inverse.
 }

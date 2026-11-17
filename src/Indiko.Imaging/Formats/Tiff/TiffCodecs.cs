@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using Indiko.Imaging.Compression;
 
 namespace Indiko.Imaging.Formats.Tiff;
 
@@ -376,65 +377,10 @@ internal static class TiffBits
     }
 
     /// <summary>Inflate a zlib stream into <paramref name="output"/>; returns the bytes written.</summary>
+    /// <exception cref="InvalidDataException">The stream is damaged and <paramref name="strict"/>; otherwise what came out before the damage is kept.</exception>
     public static int Inflate(ReadOnlyMemory<byte> input, Span<byte> output, bool strict)
     {
-        using var stream = new ReadOnlyMemoryStream(input);
-        using var zlib = new ZLibStream(stream, CompressionMode.Decompress);
-        var total = 0;
-        try
-        {
-            while (total < output.Length)
-            {
-                var n = zlib.Read(output[total..]);
-                if (n == 0)
-                {
-                    break;
-                }
-
-                total += n;
-            }
-        }
-        catch (InvalidDataException) when (!strict)
-        {
-            // Damaged: keep what came out before it.
-        }
-
-        return total;
-    }
-
-    /// <summary>A read-only stream over memory, without copying it.</summary>
-    private sealed class ReadOnlyMemoryStream(ReadOnlyMemory<byte> memory) : Stream
-    {
-        private int _position;
-
-        public override bool CanRead => true;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => false;
-
-        public override long Length => memory.Length;
-
-        public override long Position { get => _position; set => throw new NotSupportedException(); }
-
-        public override int Read(Span<byte> buffer)
-        {
-            var n = Math.Min(buffer.Length, memory.Length - _position);
-            memory.Span.Slice(_position, n).CopyTo(buffer);
-            _position += n;
-            return n;
-        }
-
-        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
-
-        public override void Flush()
-        {
-        }
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        var total = Zlib.Inflate(input, output, out var damaged);
+        return damaged && strict ? throw new InvalidDataException("The Deflate stream is damaged.") : total;
     }
 }

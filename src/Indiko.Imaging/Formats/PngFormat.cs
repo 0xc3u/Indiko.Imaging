@@ -4,6 +4,7 @@ using System.Text;
 using Indiko.Imaging.Formats.Png;
 using Indiko.Imaging.Icc;
 using Indiko.Imaging.ColorSpaces;
+using Indiko.Imaging.Compression;
 
 namespace Indiko.Imaging.Formats;
 
@@ -274,25 +275,7 @@ internal sealed class PngFormat : ImageFormat
             new PngTextEntry(keyword, Encoding.UTF8.GetString(text), PngTextKind.InternationalText, languageTag, translatedKeyword) { Compressed = compressed });
     }
 
-    private static byte[] Inflate(ReadOnlySpan<byte> compressed, int limit)
-    {
-        using var input = new MemoryStream(compressed.ToArray());
-        using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-        using var output = new MemoryStream();
-        var buffer = new byte[16 * 1024];
-        int n;
-        while ((n = zlib.Read(buffer)) > 0)
-        {
-            if (output.Length + n > limit)
-            {
-                throw new InvalidDataException("A compressed PNG chunk inflates beyond the ancillary limit.");
-            }
-
-            output.Write(buffer, 0, n);
-        }
-
-        return output.ToArray();
-    }
+    private static byte[] Inflate(ReadOnlySpan<byte> compressed, int limit) => Zlib.Inflate(compressed.ToArray(), limit);
 
     internal static string ChunkName(uint type) => Encoding.ASCII.GetString([(byte)(type >> 24), (byte)(type >> 16), (byte)(type >> 8), (byte)type]);
 }

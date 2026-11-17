@@ -716,13 +716,8 @@ public sealed class TiffEncoder : ImageEncoder
 
             case TiffCompressionValue.Deflate:
             {
-                using var stream = new MemoryStream(raw.Length / 2 + 64);
-                using (var zlib = new ZLibStream(stream, new ZLibCompressionOptions { CompressionLevel = Math.Clamp(CompressionLevel, 0, 9) }, leaveOpen: true))
-                {
-                    zlib.Write(raw);
-                }
-
-                return (stream.GetBuffer(), (int)stream.Length);
+                var compressed = Zlib.CompressInPlace(raw, CompressionLevel);
+                return (compressed.Array!, compressed.Count);
             }
 
             case TiffCompressionValue.CcittT4 or TiffCompressionValue.CcittT6:

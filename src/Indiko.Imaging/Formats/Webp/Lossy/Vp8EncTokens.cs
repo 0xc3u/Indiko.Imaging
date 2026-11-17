@@ -64,7 +64,7 @@ internal static unsafe class Vp8EncTokens
             last--;
         }
 
-        var bands = Vp8EncTables.Bands;
+        var bands = Vp8Tables.Bands;
         var typeBase = type * 8;
         var n = first;
         var idx = ((typeBase + bands[n]) * 3 + ctx) * 11;
@@ -128,7 +128,7 @@ internal static unsafe class Vp8EncTokens
                         else
                         {
                             sink.Tree(1, idx + 7);
-                            Extra(ref sink, a - 7, Vp8EncTables.Cat2Probs);
+                            Extra(ref sink, a - 7, Vp8Tables.Cat2);
                         }
                     }
                     else
@@ -140,12 +140,12 @@ internal static unsafe class Vp8EncTokens
                             if (a <= 18)
                             {
                                 sink.Tree(0, idx + 9);
-                                Extra(ref sink, a - 11, Vp8EncTables.Cat3Probs);
+                                Extra(ref sink, a - 11, Vp8Tables.Cat3);
                             }
                             else
                             {
                                 sink.Tree(1, idx + 9);
-                                Extra(ref sink, a - 19, Vp8EncTables.Cat4Probs);
+                                Extra(ref sink, a - 19, Vp8Tables.Cat4);
                             }
                         }
                         else
@@ -154,12 +154,12 @@ internal static unsafe class Vp8EncTokens
                             if (a <= 66)
                             {
                                 sink.Tree(0, idx + 10);
-                                Extra(ref sink, a - 35, Vp8EncTables.Cat5Probs);
+                                Extra(ref sink, a - 35, Vp8Tables.Cat5);
                             }
                             else
                             {
                                 sink.Tree(1, idx + 10);
-                                Extra(ref sink, a - 67, Vp8EncTables.Cat6Probs);
+                                Extra(ref sink, a - 67, Vp8Tables.Cat6);
                             }
                         }
                     }

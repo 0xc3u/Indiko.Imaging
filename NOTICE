@@ -54,7 +54,8 @@ Third-party notices:
     NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
     SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-  VP8 decoding (src/Indiko.Imaging/Formats/Webp/Lossy/Vp8Decoder*.cs)
+  VP8 decoding (src/Indiko.Imaging/Formats/Webp/Lossy/Vp8Decoder*.cs, Vp8Tables.cs,
+  Vp8Transforms.cs)
     Parts are derived from the reference decoder published in RFC 6386, "VP8 Data
     Format and Decoding Guide" (November 2011), sections 7-15 and 20, Revised BSD
     licence (IETF Trust). The reference decoder's licence (RFC 6386 section 20.26):
@@ -93,8 +94,8 @@ Third-party notices:
     The same document grants a royalty-free patent licence for implementations
     of VP8 (RFC 6386 section 20.27).
 
-  VP8 lossy encoder (src/Indiko.Imaging/Formats/Webp/Lossy/Vp8EncTables.cs,
-  Vp8EncDsp.cs, Vp8EncBoolWriter.cs, Vp8EncModes.cs)
+  VP8 lossy encoder (src/Indiko.Imaging/Formats/Webp/Lossy/Vp8Tables.cs,
+  shared with the decoder, Vp8EncDsp.cs, Vp8EncBoolWriter.cs, Vp8EncModes.cs)
     Tables, the inverse transforms, the subblock predictors, the boolean
     encoder's interval arithmetic and the mode trees are ported from RFC 6386,
     "VP8 Data Format and Decoding Guide" (J. Bankoski et al., IETF, November

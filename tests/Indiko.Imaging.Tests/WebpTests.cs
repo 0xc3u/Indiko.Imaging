@@ -102,7 +102,7 @@ public sealed unsafe class WebpTests
     private static readonly int[] Bands = [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7];
 
     /// <summary>A DC token (section 13.2) at position 0 and the end of block after it. Returns whether the block is non-zero.</summary>
-    private static readonly byte[] DefaultProbabilities = Vp8DecTables.DefaultCoefficientProbabilities.ToArray();
+    private static readonly byte[] DefaultProbabilities = Vp8Tables.DefaultCoefficientProbabilities.ToArray();
 
     private static bool WriteDc(BoolWriter w, int type, int ctx, int token)
     {
@@ -208,7 +208,7 @@ public sealed unsafe class WebpTests
         }
 
         header.Literal(0, 1);           // refresh entropy probabilities
-        foreach (var p in Vp8DecTables.CoefficientUpdateProbabilities)
+        foreach (var p in Vp8Tables.CoefficientUpdateProbabilities)
         {
             header.Write(p, false);     // no coefficient probability updates
         }
@@ -238,7 +238,7 @@ public sealed unsafe class WebpTests
                 WriteDc(tokens, 1, 0, yToken);
                 for (var b = 0; b < 16; b++)
                 {
-                    var probabilities = Vp8DecTables.DefaultCoefficientProbabilities;
+                    var probabilities = Vp8Tables.DefaultCoefficientProbabilities;
                     tokens.Write(probabilities[((0 * 8 + Bands[1]) * 3 + 0) * 11], false); // Y after Y2: empty
                 }
 
@@ -452,7 +452,7 @@ public sealed unsafe class WebpTests
         Assert.Equal(-5, reader.GetSigned(4));
         Assert.Equal(0, reader.GetOptionalSigned(6));
         Assert.Equal(9, reader.GetOptionalSigned(6));
-        Assert.Equal(Vp8DecTables.BHu, reader.ReadTree(Vp8DecTables.SubblockModeTree, probabilities));
+        Assert.Equal(Vp8Tables.BHu, reader.ReadTree(Vp8Tables.SubblockModeTree, probabilities));
     }
 
     // ------------------------------------------------------------------ transforms and the loop filter
@@ -512,7 +512,7 @@ public sealed unsafe class WebpTests
             fixed (byte* p = actual)
             fixed (short* c = work)
             {
-                Vp8DecTransforms.Add(p, 4, c);
+                Vp8Transforms.Add(p, 4, c);
             }
 
             Assert.Equal(expected, actual);
@@ -533,7 +533,7 @@ public sealed unsafe class WebpTests
             fixed (byte* p = prediction)
             fixed (short* c = full)
             {
-                Vp8DecTransforms.AddDc(p, 4, c);
+                Vp8Transforms.AddDc(p, 4, c);
             }
 
             Assert.Equal(expected, prediction);
@@ -547,7 +547,7 @@ public sealed unsafe class WebpTests
         var input = new short[16];
         input[0] = 803;
         var mb = new short[16 * 16];
-        Vp8DecTransforms.InverseWalsh(input, mb);
+        Vp8Transforms.InverseWalsh(input, mb);
         for (var b = 0; b < 16; b++)
         {
             Assert.Equal((803 + 3) >> 3, mb[16 * b]);
@@ -576,7 +576,7 @@ public sealed unsafe class WebpTests
                 }
             }
 
-            Vp8DecTransforms.InverseWalsh(y2, mb);
+            Vp8Transforms.InverseWalsh(y2, mb);
             for (var b = 0; b < 16; b++)
             {
                 Assert.InRange(mb[16 * b] - dcs[b], -1, 1);

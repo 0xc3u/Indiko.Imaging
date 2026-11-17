@@ -49,17 +49,17 @@ internal static class Vp8EncModes
     {
         for (var m = 0; m < 5; m++)
         {
-            frame.YModeCost[m] = PathCost(YModePaths[m], Vp8EncTables.KeyFrameYModeProbs);
+            frame.YModeCost[m] = PathCost(YModePaths[m], Vp8Tables.KeyFrameYModeProbabilities);
         }
 
         for (var m = 0; m < 4; m++)
         {
-            frame.UvModeCost[m] = PathCost(UvModePaths[m], Vp8EncTables.KeyFrameUvModeProbs);
+            frame.UvModeCost[m] = PathCost(UvModePaths[m], Vp8Tables.KeyFrameUvModeProbabilities);
         }
 
         for (var ctx = 0; ctx < 100; ctx++)
         {
-            var probs = Vp8EncTables.KeyFrameBModeProbs.Slice(ctx * 9, 9);
+            var probs = Vp8Tables.KeyFrameSubblockModeProbabilities.Slice(ctx * 9, 9);
             for (var m = 0; m < 10; m++)
             {
                 frame.BModeCost[ctx * 10 + m] = PathCost(BModePaths[m], probs);
@@ -73,12 +73,12 @@ internal static class Vp8EncModes
     /// <inheritdoc cref="SkipProbIndex"/>
     public const int SegmentProbIndex = 1057;
 
-    public static void RecordYMode(Vp8EncTokenBuffer buffer, int mode) => Record(buffer, YModePaths[mode], Vp8EncTables.KeyFrameYModeProbs);
+    public static void RecordYMode(Vp8EncTokenBuffer buffer, int mode) => Record(buffer, YModePaths[mode], Vp8Tables.KeyFrameYModeProbabilities);
 
-    public static void RecordUvMode(Vp8EncTokenBuffer buffer, int mode) => Record(buffer, UvModePaths[mode], Vp8EncTables.KeyFrameUvModeProbs);
+    public static void RecordUvMode(Vp8EncTokenBuffer buffer, int mode) => Record(buffer, UvModePaths[mode], Vp8Tables.KeyFrameUvModeProbabilities);
 
     public static void RecordBMode(Vp8EncTokenBuffer buffer, int above, int left, int mode) =>
-        Record(buffer, BModePaths[mode], Vp8EncTables.KeyFrameBModeProbs.Slice((above * 10 + left) * 9, 9));
+        Record(buffer, BModePaths[mode], Vp8Tables.KeyFrameSubblockModeProbabilities.Slice((above * 10 + left) * 9, 9));
 
     private static int PathCost((int Node, int Bit)[] path, ReadOnlySpan<byte> probs)
     {

@@ -117,13 +117,13 @@ internal sealed unsafe class Vp8EncMbCoder
         {
             for (var n = 0; n < 17; n++)
             {
-                _bandBase[type * 17 + n] = (type * 8 + Vp8EncTables.Bands[Math.Min(n, 15)]) * 3;
+                _bandBase[type * 17 + n] = (type * 8 + Vp8Tables.Bands[Math.Min(n, 15)]) * 3;
             }
         }
 
         for (var n = 0; n < 16; n++)
         {
-            _zigzag[n] = Vp8EncTables.Zigzag[n];
+            _zigzag[n] = Vp8Tables.Zigzag[n];
         }
 
         _shorts = GC.AllocateArray<short>(400 * 6 + 16 * 4 + 128 * 2 + 64, pinned: true);
@@ -616,7 +616,7 @@ internal sealed unsafe class Vp8EncMbCoder
     /// <summary>The portable form of <see cref="Quantize"/>.</summary>
     internal static int QuantizeScalar(short* coeffs, short* levels, short* dq, Vp8EncMatrix* m, int first, out int mask)
     {
-        var zigzag = Vp8EncTables.Zigzag;
+        var zigzag = Vp8Tables.Zigzag;
         var last = -1;
         mask = 0;
         if (first == 1)
@@ -973,7 +973,7 @@ internal sealed unsafe class Vp8EncMbCoder
 
         if (lastY2 >= 0)
         {
-            Vp8EncDsp.InverseWht(y2dq, dc);
+            Vp8Transforms.InverseWalsh(y2dq, dc);
         }
         else
         {
@@ -1006,7 +1006,7 @@ internal sealed unsafe class Vp8EncMbCoder
             var off = (b >> 2) * 4 * Bps + (b & 3) * 4;
             if (lasts[b] >= 0 || dq[b * 16] != 0)
             {
-                Vp8EncDsp.InverseTransformAdd(dq + b * 16, pred + off, Bps, rec + off, Bps);
+                Vp8Transforms.Add(dq + b * 16, pred + off, Bps, rec + off, Bps);
             }
             else
             {
@@ -1083,7 +1083,7 @@ internal sealed unsafe class Vp8EncMbCoder
                     var rate = modeCosts[m] + QuantizeBlock(coeffs, levTry, dqTry, y1, 0, 3, ctx, lambda, out var last);
                     if (last >= 0)
                     {
-                        Vp8EncDsp.InverseTransformAdd(dqTry, pred, Bps, recTry, Bps);
+                        Vp8Transforms.Add(dqTry, pred, Bps, recTry, Bps);
                     }
                     else
                     {
@@ -1189,7 +1189,7 @@ internal sealed unsafe class Vp8EncMbCoder
                 tnz[ti] = lnz[li] = last >= 0 ? 1 : 0;
                 if (last >= 0)
                 {
-                    Vp8EncDsp.InverseTransformAdd(dq, pred, Bps, dst, Bps);
+                    Vp8Transforms.Add(dq, pred, Bps, dst, Bps);
                 }
                 else
                 {

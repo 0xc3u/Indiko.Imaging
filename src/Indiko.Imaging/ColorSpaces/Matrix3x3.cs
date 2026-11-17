@@ -21,12 +21,15 @@ public readonly record struct Matrix3x3(
 
     /// <summary>The inverse.</summary>
     /// <exception cref="InvalidOperationException">The matrix is singular.</exception>
-    public Matrix3x3 Invert()
+    public Matrix3x3 Invert() => TryInvert(0) ?? throw new InvalidOperationException("The matrix is singular.");
+
+    /// <summary>The inverse, or null when the determinant's magnitude is not above <paramref name="minDeterminant"/>.</summary>
+    internal Matrix3x3? TryInvert(double minDeterminant)
     {
         var det = Determinant;
-        if (det == 0 || !double.IsFinite(det))
+        if (!(Math.Abs(det) > minDeterminant) || !double.IsFinite(det))
         {
-            throw new InvalidOperationException("The matrix is singular.");
+            return null;
         }
 
         var k = 1 / det;
@@ -60,6 +63,9 @@ public readonly record struct Matrix3x3(
         var (x, y, z) = Transform(xyz.X, xyz.Y, xyz.Z);
         return new CieXyz((float)x, (float)y, (float)z);
     }
+
+    /// <summary>The nine elements, row by row.</summary>
+    internal double[] ToRowMajor() => [M11, M12, M13, M21, M22, M23, M31, M32, M33];
 
     /// <summary>Whether every element is within <paramref name="tolerance"/> of the identity's.</summary>
     public bool IsIdentity(double tolerance = 1e-12) =>

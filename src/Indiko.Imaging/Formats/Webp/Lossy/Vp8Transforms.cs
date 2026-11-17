@@ -8,17 +8,23 @@ using System.Runtime.Intrinsics.X86;
 
 namespace Indiko.Imaging.Formats.Webp.Lossy;
 
-/// <summary>The inverse transforms of RFC 6386 section 14, bit-exact with the reference decoder.</summary>
-internal static unsafe class Vp8DecTransforms
+/// <summary>
+/// The inverse transforms of RFC 6386 section 14, bit-exact with the reference decoder. The
+/// decoder reconstructs with them and the encoder predicts from what they reconstruct, so both
+/// use these and no other.
+/// </summary>
+internal static unsafe class Vp8Transforms
 {
     private const int C1 = 20091; // cos(pi/8) * sqrt(2) - 1, in 16-bit fixed point
     private const int S1 = 35468; // sin(pi/8) * sqrt(2)
 
     /// <summary>
-    /// The inverse Walsh–Hadamard transform of the Y2 block (section 14.3): its 16 outputs become
-    /// the DC coefficients of the 16 luma blocks, written to <c>mb[16 * i]</c>.
+    /// The inverse Walsh–Hadamard transform of the Y2 block (section 14.3): its 16 outputs, the DC
+    /// coefficients of the 16 luma blocks in raster order, are written to
+    /// <c>output[stride * i]</c>: every 16th value for the decoder's coefficient array, every
+    /// value for a plain list of 16.
     /// </summary>
-    public static void InverseWalsh(ReadOnlySpan<short> input, Span<short> mb)
+    public static void InverseWalsh(ReadOnlySpan<short> input, Span<short> output, int stride = 16)
     {
         Span<int> t = stackalloc int[16];
         for (var i = 0; i < 4; i++)
@@ -27,6 +33,8 @@ internal static unsafe class Vp8DecTransforms
             var b1 = input[4 + i] + input[8 + i];
             var c1 = input[4 + i] - input[8 + i];
             var d1 = input[i] - input[12 + i];
+
+            // The reference keeps the intermediate in 16 bits.
             t[i] = (short)(a1 + b1);
             t[4 + i] = (short)(c1 + d1);
             t[8 + i] = (short)(a1 - b1);
@@ -39,12 +47,16 @@ internal static unsafe class Vp8DecTransforms
             var b1 = t[4 * i + 1] + t[4 * i + 2];
             var c1 = t[4 * i + 1] - t[4 * i + 2];
             var d1 = t[4 * i] - t[4 * i + 3];
-            mb[16 * (4 * i)] = (short)((a1 + b1 + 3) >> 3);
-            mb[16 * (4 * i + 1)] = (short)((c1 + d1 + 3) >> 3);
-            mb[16 * (4 * i + 2)] = (short)((a1 - b1 + 3) >> 3);
-            mb[16 * (4 * i + 3)] = (short)((d1 - c1 + 3) >> 3);
+            output[stride * (4 * i)] = (short)((a1 + b1 + 3) >> 3);
+            output[stride * (4 * i + 1)] = (short)((c1 + d1 + 3) >> 3);
+            output[stride * (4 * i + 2)] = (short)((a1 - b1 + 3) >> 3);
+            output[stride * (4 * i + 3)] = (short)((d1 - c1 + 3) >> 3);
         }
     }
+
+    /// <summary><see cref="InverseWalsh(ReadOnlySpan{short}, Span{short}, int)"/> into a plain list of 16 values.</summary>
+    public static void InverseWalsh(short* input, short* output) =>
+        InverseWalsh(new ReadOnlySpan<short>(input, 16), new Span<short>(output, 16), 1);
 
     /// <summary>Add a block that has only a DC coefficient: every pixel moves by the same amount.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -68,12 +80,30 @@ internal static unsafe class Vp8DecTransforms
     /// </summary>
     public static void Add(byte* dst, int stride, short* coefficients)
     {
+        Add(coefficients, dst, stride, dst, stride);
+        Unsafe.WriteUnaligned(coefficients, Vector128<short>.Zero);
+        Unsafe.WriteUnaligned(coefficients + 8, Vector128<short>.Zero);
+    }
+
+    /// <summary>
+    /// The inverse DCT of section 14.4 of <paramref name="coefficients"/> added to
+    /// <paramref name="pred"/>, clamped, into <paramref name="dst"/> (which may be
+    /// <paramref name="pred"/>). The coefficients are left as they are.
+    /// </summary>
+    public static void Add(short* coefficients, byte* pred, int predStride, byte* dst, int dstStride)
+    {
         if (Sse41.IsSupported)
         {
-            AddSse41(dst, stride, coefficients);
+            AddSse41(coefficients, pred, predStride, dst, dstStride);
             return;
         }
 
+        AddScalar(coefficients, pred, predStride, dst, dstStride);
+    }
+
+    /// <summary>The portable form of <see cref="Add(short*, byte*, int, byte*, int)"/>.</summary>
+    internal static void AddScalar(short* coefficients, byte* pred, int predStride, byte* dst, int dstStride)
+    {
         short* tmp = stackalloc short[16];
         for (var i = 0; i < 4; i++)
         {
@@ -96,17 +126,16 @@ internal static unsafe class Vp8DecTransforms
             var b1 = i0 - i2;
             var c1 = ((i1 * S1) >> 16) - (i3 + ((i3 * C1) >> 16));
             var d1 = i1 + ((i1 * C1) >> 16) + ((i3 * S1) >> 16);
-            var row = dst + i * stride;
-            row[0] = Clamp(row[0] + ((a1 + d1 + 4) >> 3));
-            row[3] = Clamp(row[3] + ((a1 - d1 + 4) >> 3));
-            row[1] = Clamp(row[1] + ((b1 + c1 + 4) >> 3));
-            row[2] = Clamp(row[2] + ((b1 - c1 + 4) >> 3));
+            var p = pred + i * predStride;
+            var row = dst + i * dstStride;
+            row[0] = Clamp(p[0] + ((a1 + d1 + 4) >> 3));
+            row[3] = Clamp(p[3] + ((a1 - d1 + 4) >> 3));
+            row[1] = Clamp(p[1] + ((b1 + c1 + 4) >> 3));
+            row[2] = Clamp(p[2] + ((b1 - c1 + 4) >> 3));
         }
-
-        new Span<short>(coefficients, 16).Clear();
     }
 
-    private static void AddSse41(byte* dst, int stride, short* coefficients)
+    private static void AddSse41(short* coefficients, byte* pred, int predStride, byte* dst, int dstStride)
     {
         // Rows of four 32-bit lanes; the column pass works on whole rows at once.
         var r0 = Sse41.ConvertToVector128Int32(coefficients);
@@ -132,10 +161,10 @@ internal static unsafe class Vp8DecTransforms
 
         var residual01 = Sse2.PackSignedSaturate(r0, r1);
         var residual23 = Sse2.PackSignedSaturate(r2, r3);
-        var p0 = Vector128.CreateScalarUnsafe(*(int*)dst);
-        var p1 = Vector128.CreateScalarUnsafe(*(int*)(dst + stride));
-        var p2 = Vector128.CreateScalarUnsafe(*(int*)(dst + 2 * stride));
-        var p3 = Vector128.CreateScalarUnsafe(*(int*)(dst + 3 * stride));
+        var p0 = Vector128.CreateScalarUnsafe(*(int*)pred);
+        var p1 = Vector128.CreateScalarUnsafe(*(int*)(pred + predStride));
+        var p2 = Vector128.CreateScalarUnsafe(*(int*)(pred + 2 * predStride));
+        var p3 = Vector128.CreateScalarUnsafe(*(int*)(pred + 3 * predStride));
         var zero = Vector128<byte>.Zero;
         var pred01 = Sse2.UnpackLow(Sse2.UnpackLow(p0, p1).AsByte(), zero).AsInt16();
         var pred23 = Sse2.UnpackLow(Sse2.UnpackLow(p2, p3).AsByte(), zero).AsInt16();
@@ -143,12 +172,9 @@ internal static unsafe class Vp8DecTransforms
         var out23 = Sse2.Add(pred23, residual23);
         var packed = Sse2.PackUnsignedSaturate(out01, out23).AsInt32();
         *(int*)dst = packed.ToScalar();
-        *(int*)(dst + stride) = Sse41.Extract(packed, 1);
-        *(int*)(dst + 2 * stride) = Sse41.Extract(packed, 2);
-        *(int*)(dst + 3 * stride) = Sse41.Extract(packed, 3);
-
-        Unsafe.WriteUnaligned(coefficients, Vector128<short>.Zero);
-        Unsafe.WriteUnaligned(coefficients + 8, Vector128<short>.Zero);
+        *(int*)(dst + dstStride) = Sse41.Extract(packed, 1);
+        *(int*)(dst + 2 * dstStride) = Sse41.Extract(packed, 2);
+        *(int*)(dst + 3 * dstStride) = Sse41.Extract(packed, 3);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -173,8 +199,9 @@ internal static unsafe class Vp8DecTransforms
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<int> Truncate16(Vector128<int> v) => Sse2.ShiftRightArithmetic(Sse2.ShiftLeftLogical(v, 16), 16);
 
+    /// <summary>Transpose four rows of four 32-bit lanes.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Transpose(ref Vector128<int> r0, ref Vector128<int> r1, ref Vector128<int> r2, ref Vector128<int> r3)
+    internal static void Transpose(ref Vector128<int> r0, ref Vector128<int> r1, ref Vector128<int> r2, ref Vector128<int> r3)
     {
         var t0 = Sse2.UnpackLow(r0, r1);
         var t1 = Sse2.UnpackLow(r2, r3);

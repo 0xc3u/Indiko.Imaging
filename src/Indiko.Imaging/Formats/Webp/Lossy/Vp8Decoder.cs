@@ -300,8 +300,8 @@ internal sealed partial class Vp8Decoder
         // Refresh entropy probabilities: a single frame has nothing to refresh.
         br.GetBit();
 
-        Vp8DecTables.DefaultCoefficientProbabilities.CopyTo(_probabilities);
-        var update = Vp8DecTables.CoefficientUpdateProbabilities;
+        Vp8Tables.DefaultCoefficientProbabilities.CopyTo(_probabilities);
+        var update = Vp8Tables.CoefficientUpdateProbabilities;
         for (var i = 0; i < _probabilities.Length; i++)
         {
             if (br.GetBit(update[i]) != 0)
@@ -314,9 +314,9 @@ internal sealed partial class Vp8Decoder
         _skipProbability = _skipEnabled ? br.GetLiteral(8) : 0;
     }
 
-    private static short Dc(int q) => (short)Vp8DecTables.DcQuantizer[Math.Clamp(q, 0, 127)];
+    private static short Dc(int q) => (short)Vp8Tables.DcQuantizer[Math.Clamp(q, 0, 127)];
 
-    private static short Ac(int q) => (short)Vp8DecTables.AcQuantizer[Math.Clamp(q, 0, 127)];
+    private static short Ac(int q) => (short)Vp8Tables.AcQuantizer[Math.Clamp(q, 0, 127)];
 
     /// <summary>Loop filter parameters of one segment and mode class (section 15.4, key frames).</summary>
     private void ComputeFilterTable(Span<byte> table)
@@ -372,12 +372,12 @@ internal sealed partial class Vp8Decoder
         ref var br = ref _modes;
         Span<byte> leftModes = stackalloc byte[4];
         leftModes.Clear();
-        var yTree = Vp8DecTables.KeyFrameYModeTree;
-        var yProbabilities = Vp8DecTables.KeyFrameYModeProbabilities;
-        var subTree = Vp8DecTables.SubblockModeTree;
-        var subProbabilities = Vp8DecTables.KeyFrameSubblockModeProbabilities;
-        var uvTree = Vp8DecTables.UvModeTree;
-        var uvProbabilities = Vp8DecTables.KeyFrameUvModeProbabilities;
+        var yTree = Vp8Tables.KeyFrameYModeTree;
+        var yProbabilities = Vp8Tables.KeyFrameYModeProbabilities;
+        var subTree = Vp8Tables.SubblockModeTree;
+        var subProbabilities = Vp8Tables.KeyFrameSubblockModeProbabilities;
+        var uvTree = Vp8Tables.UvModeTree;
+        var uvProbabilities = Vp8Tables.KeyFrameUvModeProbabilities;
 
         for (var col = 0; col < _mbCols; col++)
         {
@@ -393,7 +393,7 @@ internal sealed partial class Vp8Decoder
             var yMode = br.ReadTree(yTree, yProbabilities);
             var above = _aboveModes.AsSpan(col * 4, 4);
             var sub = slot.SubModes.AsSpan(col * 16, 16);
-            if (yMode == Vp8DecTables.BPred)
+            if (yMode == Vp8Tables.BPred)
             {
                 for (var b = 0; b < 16; b++)
                 {
@@ -412,10 +412,10 @@ internal sealed partial class Vp8Decoder
             {
                 var implied = yMode switch
                 {
-                    Vp8DecTables.VPred => Vp8DecTables.BVe,
-                    Vp8DecTables.HPred => Vp8DecTables.BHe,
-                    Vp8DecTables.TmPred => Vp8DecTables.BTm,
-                    _ => Vp8DecTables.BDc,
+                    Vp8Tables.VPred => Vp8Tables.BVe,
+                    Vp8Tables.HPred => Vp8Tables.BHe,
+                    Vp8Tables.TmPred => Vp8Tables.BTm,
+                    _ => Vp8Tables.BDc,
                 };
                 above.Fill((byte)implied);
                 leftModes.Fill((byte)implied);
@@ -447,7 +447,7 @@ internal sealed partial class Vp8Decoder
             {
                 aboveNz[..8].Clear();
                 leftNz[..8].Clear();
-                if (yMode != Vp8DecTables.BPred)
+                if (yMode != Vp8Tables.BPred)
                 {
                     aboveNz[8] = 0;
                     leftNz[8] = 0;
@@ -455,18 +455,18 @@ internal sealed partial class Vp8Decoder
             }
             else
             {
-                ParseCoefficients(ref tokens, coefficients.Slice(col * CoefficientsPerMb, CoefficientsPerMb), yMode != Vp8DecTables.BPred, _dequant.AsSpan(segment * 6, 6), aboveNz, leftNz, out nonZero, out ac);
+                ParseCoefficients(ref tokens, coefficients.Slice(col * CoefficientsPerMb, CoefficientsPerMb), yMode != Vp8Tables.BPred, _dequant.AsSpan(segment * 6, 6), aboveNz, leftNz, out nonZero, out ac);
             }
 
             slot.NonZero[col] = nonZero;
             slot.Ac[col] = ac;
 
-            var f = filterTable.Slice((segment * 2 + (yMode == Vp8DecTables.BPred ? 1 : 0)) * 4, 4);
+            var f = filterTable.Slice((segment * 2 + (yMode == Vp8Tables.BPred ? 1 : 0)) * 4, 4);
             var info = _filterInfo.AsSpan((row * _mbCols + col) * 4, 4);
             info[0] = f[0];
             info[1] = f[1];
             info[2] = f[2];
-            info[3] = (byte)(nonZero != 0 || yMode == Vp8DecTables.BPred ? 1 : 0);
+            info[3] = (byte)(nonZero != 0 || yMode == Vp8Tables.BPred ? 1 : 0);
         }
     }
 
@@ -498,7 +498,7 @@ internal sealed partial class Vp8Decoder
 
         fixed (byte* probabilityBase = _probabilities, aboveNz = above, leftNz = left)
         fixed (short* bands = BandOffsets, output = mb, dequant = dq)
-        fixed (byte* zigzag = Vp8DecTables.Zigzag, aboveIndex = AboveContext, leftIndex = LeftContext)
+        fixed (byte* zigzag = Vp8Tables.Zigzag, aboveIndex = AboveContext, leftIndex = LeftContext)
         {
             // Y2 first (block 24), then Y, U, V.
             var count = hasY2 ? 25 : 24;
@@ -607,7 +607,7 @@ internal sealed partial class Vp8Decoder
                     {
                         // Coded coefficients, even if they transform to nothing: the loop filter counts them.
                         nz = 1u << 31;
-                        Vp8DecTransforms.InverseWalsh(new ReadOnlySpan<short>(y2, 16), mb);
+                        Vp8Transforms.InverseWalsh(new ReadOnlySpan<short>(y2, 16), mb);
                         for (var b = 0; b < 16; b++)
                         {
                             if (output[b * 16] != 0)
@@ -661,23 +661,23 @@ internal sealed partial class Vp8Decoder
         {
             if (Vp8DecBoolReader.Bit(ref value, ref bits, ref range, ref position, data, end, p[9]) == 0)
             {
-                extra = Vp8DecTables.Cat3;
+                extra = Vp8Tables.Cat3;
                 v = 11;
             }
             else
             {
-                extra = Vp8DecTables.Cat4;
+                extra = Vp8Tables.Cat4;
                 v = 19;
             }
         }
         else if (Vp8DecBoolReader.Bit(ref value, ref bits, ref range, ref position, data, end, p[10]) == 0)
         {
-            extra = Vp8DecTables.Cat5;
+            extra = Vp8Tables.Cat5;
             v = 35;
         }
         else
         {
-            extra = Vp8DecTables.Cat6;
+            extra = Vp8Tables.Cat6;
             v = 67;
         }
 

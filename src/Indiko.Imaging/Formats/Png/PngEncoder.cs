@@ -525,14 +525,7 @@ public sealed class PngEncoder : ImageEncoder
 
         if (icc is { Length: > 0 })
         {
-            using var buffer = new MemoryStream();
-            buffer.Write("ICC profile\0\0"u8);
-            using (var z = new ZLibStream(buffer, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
-            {
-                z.Write(icc);
-            }
-
-            output.Write(PngChunk.Iccp, buffer.ToArray());
+            output.Write(PngChunk.Iccp, [.. "ICC profile\0\0"u8, .. Deflate(icc)]);
         }
 
         if (!ChunkFilter.HasFlag(PngChunkFilter.ExcludeResolution) && metadata.Resolution != Resolution.Default)
@@ -623,16 +616,8 @@ public sealed class PngEncoder : ImageEncoder
         output.Write(PngChunk.Itxt, buffer.ToArray());
     }
 
-    private static byte[] Deflate(byte[] data)
-    {
-        using var buffer = new MemoryStream();
-        using (var z = new ZLibStream(buffer, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
-        {
-            z.Write(data);
-        }
-
-        return buffer.ToArray();
-    }
+    /// <summary>A compressed chunk's data, at the default zlib level: chunks are small, the image data is what the level is for.</summary>
+    private static byte[] Deflate(byte[] data) => Zlib.Compress(data, 6);
 
     /// <summary>bKGD (PNG 11.3.2.1), in the image's colour type and depth; left out when it cannot be expressed.</summary>
     private static void WriteBackground(ChunkWriter output, Rgba8 color, PngColorType colorType, int depth, IReadOnlyList<Rgba8>? palette)

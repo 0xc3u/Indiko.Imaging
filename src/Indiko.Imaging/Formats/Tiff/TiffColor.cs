@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Indiko.Imaging.ColorSpaces;
 
 namespace Indiko.Imaging.Formats.Tiff;
 
@@ -347,7 +348,7 @@ internal sealed class TiffColor
             }
             else
             {
-                var grey = Encode(LabFInverse((L + 16) / 116));
+                var grey = Encode(LabMath.FInverse((L + 16) / 116));
                 if (wide)
                 {
                     o16[o] = Clamp16(grey);
@@ -381,9 +382,9 @@ internal sealed class TiffColor
         var fy = (l + 16) / 116;
         var fx = fy + a / 500;
         var fz = fy - b / 200;
-        var x = 0.96422f * LabFInverse(fx);
-        var y = LabFInverse(fy);
-        var z = 0.82521f * LabFInverse(fz);
+        var x = Illuminants.D50.X * LabMath.FInverse(fx);
+        var y = LabMath.FInverse(fy);
+        var z = Illuminants.D50.Z * LabMath.FInverse(fz);
 
         // XYZ (D50) to linear sRGB: the Bradford adaptation to D65 folded into the sRGB matrix.
         var r = 3.1338561f * x - 1.6168667f * y - 0.4906146f * z;
@@ -392,13 +393,5 @@ internal sealed class TiffColor
         return (Encode(r), Encode(g), Encode(bl));
     }
 
-    private static float LabFInverse(float t)
-    {
-        const float Delta = 6f / 29;
-        return t > Delta ? t * t * t : 3 * Delta * Delta * (t - 4f / 29);
-    }
-
-    /// <summary>The sRGB transfer function.</summary>
-    private static float Encode(float linear) =>
-        linear <= 0.0031308f ? 12.92f * linear : 1.055f * MathF.Pow(linear, 1 / 2.4f) - 0.055f;
+    private static float Encode(float linear) => SrgbTransfer.FromLinear(linear);
 }

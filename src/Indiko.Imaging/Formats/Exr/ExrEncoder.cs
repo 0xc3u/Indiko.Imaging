@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 using Indiko.Imaging.Conversion;
+using Indiko.Imaging.Compression;
 
 namespace Indiko.Imaging.Formats.Exr;
 
@@ -225,13 +226,8 @@ public sealed class ExrEncoder : ImageEncoder
         var t = tmp.AsSpan(0, raw.Length);
         ExrCodecs.Split(raw, t);
         ExrCodecs.Predict(t);
-        var output = new MemoryStream(raw.Length / 2 + 64);
-        using (var zlib = new ZLibStream(output, new ZLibCompressionOptions { CompressionLevel = level }, leaveOpen: true))
-        {
-            zlib.Write(t);
-        }
-
-        return output.Length < raw.Length ? output.ToArray() : raw.ToArray();
+        var compressed = Zlib.Compress(t, level);
+        return compressed.Length < raw.Length ? compressed : raw.ToArray();
     }
 
     private byte[] Header(Image image, string[] names, ExrPixelType type, ExrCompression compression, int width, int height)

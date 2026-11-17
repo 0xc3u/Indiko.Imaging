@@ -5,43 +5,67 @@
 
 namespace Indiko.Imaging.Formats.Webp.Lossy;
 
-/// <summary>The constant tables of RFC 6386 that the encoder needs.</summary>
-internal static class Vp8EncTables
+/// <summary>The constant tables of VP8 key frames (RFC 6386), shared by the decoder and the encoder.</summary>
+internal static class Vp8Tables
 {
-    /// <summary>DC dequantisation factor by quantiser index (RFC 6386, 14.1).</summary>
-    public static ReadOnlySpan<ushort> DcQuant =>
+    /// <summary>Luma 16Ã—16 modes, as numbered by the decoder (DC, V, H, TM, then B_PRED).</summary>
+    public const int DcPred = 0, VPred = 1, HPred = 2, TmPred = 3, BPred = 4;
+
+    /// <summary>Subblock modes (RFC 6386 section 11.2).</summary>
+    public const int BDc = 0, BTm = 1, BVe = 2, BHe = 3, BLd = 4, BRd = 5, BVr = 6, BVl = 7, BHd = 8, BHu = 9;
+
+    /// <summary>Key-frame luma mode tree (section 11.2).</summary>
+    public static ReadOnlySpan<sbyte> KeyFrameYModeTree => [-BPred, 2, 4, 6, -DcPred, -VPred, -HPred, -TmPred];
+
+    /// <summary>Key-frame luma mode probabilities.</summary>
+    public static ReadOnlySpan<byte> KeyFrameYModeProbabilities => [145, 156, 163, 128];
+
+    /// <summary>Subblock mode tree (section 11.2).</summary>
+    public static ReadOnlySpan<sbyte> SubblockModeTree =>
     [
-        4, 5, 6, 7, 8, 9, 10, 10, 11, 12, 13, 14, 15, 16, 17, 17,
-        18, 19, 20, 20, 21, 21, 22, 22, 23, 23, 24, 25, 25, 26, 27, 28,
-        29, 30, 31, 32, 33, 34, 35, 36, 37, 37, 38, 39, 40, 41, 42, 43,
-        44, 45, 46, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
-        59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74,
-        75, 76, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
-        91, 93, 95, 96, 98, 100, 101, 102, 104, 106, 108, 110, 112, 114, 116, 118,
-        122, 124, 126, 128, 130, 132, 134, 136, 138, 140, 143, 145, 148, 151, 154, 157,
+        -BDc, 2,
+        -BTm, 4,
+        -BVe, 6,
+        8, 12,
+        -BHe, 10,
+        -BRd, -BVr,
+        -BLd, 14,
+        -BVl, 16,
+        -BHd, -BHu,
     ];
 
-    /// <summary>AC dequantisation factor by quantiser index (RFC 6386, 14.1).</summary>
-    public static ReadOnlySpan<ushort> AcQuant =>
-    [
-        4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
-        20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
-        36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
-        52, 53, 54, 55, 56, 57, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76,
-        78, 80, 82, 84, 86, 88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 108,
-        110, 112, 114, 116, 119, 122, 125, 128, 131, 134, 137, 140, 143, 146, 149, 152,
-        155, 158, 161, 164, 167, 170, 173, 177, 181, 185, 189, 193, 197, 201, 205, 209,
-        213, 217, 221, 225, 229, 234, 239, 245, 249, 254, 259, 264, 269, 274, 279, 284,
-    ];
+    /// <summary>Chroma mode tree (section 11.4).</summary>
+    public static ReadOnlySpan<sbyte> UvModeTree => [-DcPred, 2, -VPred, 4, -HPred, -TmPred];
 
-    /// <summary>Key-frame 16×16 luma mode probabilities (RFC 6386, 11.2).</summary>
-    public static ReadOnlySpan<byte> KeyFrameYModeProbs => [145, 156, 163, 128];
+    /// <summary>Key-frame chroma mode probabilities.</summary>
+    public static ReadOnlySpan<byte> KeyFrameUvModeProbabilities => [142, 114, 183];
 
-    /// <summary>Key-frame chroma mode probabilities (RFC 6386, 11.4).</summary>
-    public static ReadOnlySpan<byte> KeyFrameUvModeProbs => [142, 114, 183];
+    /// <summary>Band of each coefficient position (section 13.3).</summary>
+    public static ReadOnlySpan<byte> Bands => [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7, 0];
 
-    /// <summary>Key-frame subblock mode probabilities, [above][left][node] (RFC 6386, 11.5).</summary>
-    public static ReadOnlySpan<byte> KeyFrameBModeProbs =>
+    /// <summary>Raster position of the n-th coefficient in zigzag order.</summary>
+    public static ReadOnlySpan<byte> Zigzag => [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
+
+    /// <summary>Extra-bit probabilities of the categories 1 to 6, most significant bit first (section 13.2): category 1.</summary>
+    public static ReadOnlySpan<byte> Cat1 => [159];
+
+    /// <summary>Category 2.</summary>
+    public static ReadOnlySpan<byte> Cat2 => [165, 145];
+
+    /// <summary>Category 3.</summary>
+    public static ReadOnlySpan<byte> Cat3 => [173, 148, 140];
+
+    /// <summary>Category 4.</summary>
+    public static ReadOnlySpan<byte> Cat4 => [176, 155, 140, 135];
+
+    /// <summary>Category 5.</summary>
+    public static ReadOnlySpan<byte> Cat5 => [180, 157, 141, 134, 130];
+
+    /// <summary>Category 6.</summary>
+    public static ReadOnlySpan<byte> Cat6 => [254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129];
+
+    /// <summary>[above][left][9]: key-frame subblock mode probabilities (section 11.5).</summary>
+    public static ReadOnlySpan<byte> KeyFrameSubblockModeProbabilities =>
     [
         231, 120, 48, 89, 115, 113, 120, 152, 112,
         152, 179, 64, 126, 170, 118, 46, 70, 95,
@@ -145,8 +169,8 @@ internal static class Vp8EncTables
         112, 19, 12, 61, 195, 128, 48, 4, 24,
     ];
 
-    /// <summary>Probabilities that a coefficient probability is updated, [type][band][context][node] (RFC 6386, 13.4).</summary>
-    public static ReadOnlySpan<byte> CoeffUpdateProbs =>
+    /// <summary>[4][8][3][11]: probability that a coefficient probability is updated (section 13.4).</summary>
+    public static ReadOnlySpan<byte> CoefficientUpdateProbabilities =>
     [
         255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
         255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
@@ -246,8 +270,8 @@ internal static class Vp8EncTables
         255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     ];
 
-    /// <summary>Default coefficient probabilities, [type][band][context][node] (RFC 6386, 13.5).</summary>
-    public static ReadOnlySpan<byte> DefaultCoeffProbs =>
+    /// <summary>[4][8][3][11]: coefficient probabilities at the start of a key frame (section 13.5).</summary>
+    public static ReadOnlySpan<byte> DefaultCoefficientProbabilities =>
     [
         128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
         128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
@@ -347,27 +371,29 @@ internal static class Vp8EncTables
         238, 1, 255, 128, 128, 128, 128, 128, 128, 128, 128,
     ];
 
-    /// <summary>Coefficient band by position in zigzag order (RFC 6386, 13.3).</summary>
-    public static ReadOnlySpan<byte> Bands => [0, 1, 2, 3, 6, 4, 5, 6, 6, 6, 6, 6, 6, 6, 6, 7];
+    /// <summary>DC dequantisation factor by quantiser index (section 14.1).</summary>
+    public static ReadOnlySpan<ushort> DcQuantizer =>
+    [
+        4, 5, 6, 7, 8, 9, 10, 10, 11, 12, 13, 14, 15, 16, 17, 17,
+        18, 19, 20, 20, 21, 21, 22, 22, 23, 23, 24, 25, 25, 26, 27, 28,
+        29, 30, 31, 32, 33, 34, 35, 36, 37, 37, 38, 39, 40, 41, 42, 43,
+        44, 45, 46, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58,
+        59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74,
+        75, 76, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89,
+        91, 93, 95, 96, 98, 100, 101, 102, 104, 106, 108, 110, 112, 114, 116, 118,
+        122, 124, 126, 128, 130, 132, 134, 136, 138, 140, 143, 145, 148, 151, 154, 157,
+    ];
 
-    /// <summary>Raster position of the n-th coefficient in zigzag order (RFC 6386, 13.3).</summary>
-    public static ReadOnlySpan<byte> Zigzag => [0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15];
-
-    /// <summary>Probabilities of the extra bits of DCT_CAT1 … DCT_CAT6, most significant first (RFC 6386, 13.2).</summary>
-    public static ReadOnlySpan<byte> Cat1Probs => [159];
-
-    /// <inheritdoc cref="Cat1Probs"/>
-    public static ReadOnlySpan<byte> Cat2Probs => [165, 145];
-
-    /// <inheritdoc cref="Cat1Probs"/>
-    public static ReadOnlySpan<byte> Cat3Probs => [173, 148, 140];
-
-    /// <inheritdoc cref="Cat1Probs"/>
-    public static ReadOnlySpan<byte> Cat4Probs => [176, 155, 140, 135];
-
-    /// <inheritdoc cref="Cat1Probs"/>
-    public static ReadOnlySpan<byte> Cat5Probs => [180, 157, 141, 134, 130];
-
-    /// <inheritdoc cref="Cat1Probs"/>
-    public static ReadOnlySpan<byte> Cat6Probs => [254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129];
+    /// <summary>AC dequantisation factor by quantiser index.</summary>
+    public static ReadOnlySpan<ushort> AcQuantizer =>
+    [
+        4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+        20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+        36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51,
+        52, 53, 54, 55, 56, 57, 58, 60, 62, 64, 66, 68, 70, 72, 74, 76,
+        78, 80, 82, 84, 86, 88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 108,
+        110, 112, 114, 116, 119, 122, 125, 128, 131, 134, 137, 140, 143, 146, 149, 152,
+        155, 158, 161, 164, 167, 170, 173, 177, 181, 185, 189, 193, 197, 201, 205, 209,
+        213, 217, 221, 225, 229, 234, 239, 245, 249, 254, 259, 264, 269, 274, 279, 284,
+    ];
 }

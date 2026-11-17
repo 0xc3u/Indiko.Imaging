@@ -736,6 +736,19 @@ public sealed class GeometryTests
     }
 
     [Fact]
+    public void AnOrientationIsReadFromADirectoryThatDeclaresMoreEntriesThanItHolds()
+    {
+        var exif = Exif(false, 6);
+        exif[8] = 9; // nine declared, two present
+        using var image = Gray(3, 2, (x, y) => (byte)(y * 3 + x));
+        image.Metadata.Exif = exif;
+        Assert.Equal((ExifOrientation)6, image.ExifOrientation);
+        Assert.Equal((ExifOrientation)6, image.AutoOrient());
+        Assert.Equal(ExifOrientation.TopLeft, image.ExifOrientation);
+        Assert.Equal(new Size(2, 3), image.Size);
+    }
+
+    [Fact]
     public void MalformedExifNeverThrowsAndChangesNothing()
     {
         List<byte[]?> cases =

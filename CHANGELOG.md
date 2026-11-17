@@ -49,6 +49,17 @@ All notable changes to this project are documented here. The format follows
 - Tests for every exchange format in and out, for eighteen more vectorised pairs against the
   general path, and for NaN written to 8 bits.
 
+### Changed (one implementation per concept)
+- EXIF blocks, the orientation tag and TIFF files are read by one TIFF structure reader. A
+  damaged EXIF directory that declares more entries than it holds keeps the ones that fit, and
+  no longer takes the bytes after them for the next directory.
+- One sRGB transfer function, one CIE Lab f and its inverse, and one 3×3 matrix type serve the
+  colour spaces, the ICC engine, linear-light resizing and the TIFF CIELab decoder; the TIFF
+  decoder uses the library's D50 white instead of its own copy.
+- The VP8 encoder and decoder share their constant tables and their inverse transforms, so the
+  encoder predicts from exactly what the decoder reconstructs by construction.
+- zlib compression and decompression for PNG chunks, TIFF and EXR go through one helper.
+
 ### Added (API review)
 - `Image.LoadAsync(string path)`.
 - `MetadataExtensions.GetIccProfile` and `SetIccProfile`, beside the EXIF, IPTC and XMP views.

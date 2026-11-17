@@ -1,3 +1,5 @@
+using Indiko.Imaging.ColorSpaces;
+
 namespace Indiko.Imaging.Icc;
 
 /// <summary>
@@ -10,9 +12,6 @@ internal static class IccMath
     public static readonly double D50Y = 1.0;
     public static readonly double D50Z = IccXyz.D50.Z;
 
-    private const double Epsilon = 216.0 / 24389.0;
-    private const double Kappa = 24389.0 / 27.0;
-
     /// <summary>CIE Lab (L 0..100) to XYZ relative to the D50 PCS white.</summary>
     public static void LabToXyz(ReadOnlySpan<float> lab, Span<float> xyz)
     {
@@ -20,24 +19,20 @@ internal static class IccMath
         var fy = (l + 16) / 116;
         var fx = fy + a / 500;
         var fz = fy - b / 200;
-        xyz[0] = (float)(D50X * Finv(fx));
-        xyz[1] = (float)(D50Y * Finv(fy));
-        xyz[2] = (float)(D50Z * Finv(fz));
-
-        static double Finv(double t) => t * t * t > Epsilon ? t * t * t : (116 * t - 16) / Kappa;
+        xyz[0] = (float)(D50X * LabMath.FInverse(fx));
+        xyz[1] = (float)(D50Y * LabMath.FInverse(fy));
+        xyz[2] = (float)(D50Z * LabMath.FInverse(fz));
     }
 
     /// <summary>XYZ relative to D50 to CIE Lab.</summary>
     public static void XyzToLab(ReadOnlySpan<float> xyz, Span<float> lab)
     {
-        var fx = F(xyz[0] / D50X);
-        var fy = F(xyz[1] / D50Y);
-        var fz = F(xyz[2] / D50Z);
+        var fx = LabMath.F(xyz[0] / D50X);
+        var fy = LabMath.F(xyz[1] / D50Y);
+        var fz = LabMath.F(xyz[2] / D50Z);
         lab[0] = (float)(116 * fy - 16);
         lab[1] = (float)(500 * (fx - fy));
         lab[2] = (float)(200 * (fy - fz));
-
-        static double F(double t) => t > Epsilon ? Math.Cbrt(t) : (Kappa * t + 16) / 116;
     }
 
     // ---- PCS encodings: normalised 0..1 table values to actual values and back ----
@@ -64,58 +59,13 @@ internal static class IccMath
         v[2] = Math.Clamp((v[2] + 128f) / 255f * k, 0, 1);
     }
 
-    // ---- 3×3 matrices, row by row ----
-
-    public static double[] Multiply(double[] a, double[] b)
-    {
-        var r = new double[9];
-        for (var i = 0; i < 3; i++)
-        {
-            for (var j = 0; j < 3; j++)
-            {
-                r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
-            }
-        }
-
-        return r;
-    }
-
-    public static (double, double, double) Apply(double[] m, double x, double y, double z) =>
-        (m[0] * x + m[1] * y + m[2] * z, m[3] * x + m[4] * y + m[5] * z, m[6] * x + m[7] * y + m[8] * z);
-
-    public static double[]? Invert(double[] m)
-    {
-        double a = m[0], b = m[1], c = m[2], d = m[3], e = m[4], f = m[5], g = m[6], h = m[7], i = m[8];
-        var det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-        if (Math.Abs(det) < 1e-12 || !double.IsFinite(det))
-        {
-            return null;
-        }
-
-        var k = 1 / det;
-        return
-        [
-            (e * i - f * h) * k, (c * h - b * i) * k, (b * f - c * e) * k,
-            (f * g - d * i) * k, (a * i - c * g) * k, (c * d - a * f) * k,
-            (d * h - e * g) * k, (b * g - a * h) * k, (a * e - b * d) * k,
-        ];
-    }
-
-    /// <summary>The linear Bradford cone response matrix.</summary>
-    public static readonly double[] Bradford =
-    [
-        0.8951, 0.2664, -0.1614,
-        -0.7502, 1.7135, 0.0367,
-        0.0389, -0.0685, 1.0296,
-    ];
-
     /// <summary>The Bradford chromatic adaptation from one white to another (ICC.1 Annex E).</summary>
-    public static double[] BradfordAdaptation(IccXyz from, IccXyz to)
+    public static Matrix3x3 BradfordAdaptation(IccXyz from, IccXyz to)
     {
-        var (fr, fg, fb) = Apply(Bradford, from.X, from.Y, from.Z);
-        var (tr, tg, tb) = Apply(Bradford, to.X, to.Y, to.Z);
-        double[] scale = [tr / fr, 0, 0, 0, tg / fg, 0, 0, 0, tb / fb];
-        return Multiply(Invert(Bradford)!, Multiply(scale, Bradford));
+        var cone = ChromaticAdaptation.Bradford.ConeMatrix;
+        var (fr, fg, fb) = cone.Transform(from.X, from.Y, from.Z);
+        var (tr, tg, tb) = cone.Transform(to.X, to.Y, to.Z);
+        return ChromaticAdaptation.Bradford.InverseConeMatrix * Matrix3x3.Diagonal(tr / fr, tg / fg, tb / fb) * cone;
     }
 
     /// <summary>XYZ (Y = 1) of a chromaticity.</summary>
@@ -125,15 +75,13 @@ internal static class IccMath
     /// The RGB to XYZ matrix of a set of primaries and a white, adapted to D50 by Bradford, as
     /// the colorant tags of a display profile hold it.
     /// </summary>
-    public static double[] RgbToD50(double rx, double ry, double gx, double gy, double bx, double by, IccXyz white)
+    public static Matrix3x3 RgbToD50(double rx, double ry, double gx, double gy, double bx, double by, IccXyz white)
     {
         var r = FromChromaticity(rx, ry);
         var g = FromChromaticity(gx, gy);
         var b = FromChromaticity(bx, by);
-        double[] primaries = [r.X, g.X, b.X, r.Y, g.Y, b.Y, r.Z, g.Z, b.Z];
-        var inverse = Invert(primaries)!;
-        var (sr, sg, sb) = Apply(inverse, white.X, white.Y, white.Z);
-        double[] m = [r.X * sr, g.X * sg, b.X * sb, r.Y * sr, g.Y * sg, b.Y * sb, r.Z * sr, g.Z * sg, b.Z * sb];
-        return Multiply(BradfordAdaptation(white, IccXyz.D50), m);
+        var primaries = new Matrix3x3(r.X, g.X, b.X, r.Y, g.Y, b.Y, r.Z, g.Z, b.Z);
+        var (sr, sg, sb) = primaries.Invert().Transform(white.X, white.Y, white.Z);
+        return BradfordAdaptation(white, IccXyz.D50) * primaries * Matrix3x3.Diagonal(sr, sg, sb);
     }
 }

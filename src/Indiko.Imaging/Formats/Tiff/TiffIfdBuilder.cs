@@ -270,7 +270,7 @@ internal sealed class TiffIfdBuilder(bool bigEndian)
 
             if (bigEndian != source.Reader.BigEndian)
             {
-                Swap(e.Type, value);
+                TiffType.Swap(e.Type, value);
             }
 
             builder.Add(e.Tag, e.Type, e.Count, value);
@@ -325,27 +325,6 @@ internal sealed class TiffIfdBuilder(bool bigEndian)
         }
 
         return (signed ? TiffType.SLong : TiffType.Long, result);
-    }
-
-    /// <summary>Reverse the byte order of every value of a field.</summary>
-    private static void Swap(ushort type, Span<byte> value)
-    {
-        var size = type switch
-        {
-            TiffType.Short or TiffType.SShort => 2,
-            TiffType.Long or TiffType.SLong or TiffType.Float or TiffType.Ifd or TiffType.Rational or TiffType.SRational => 4,
-            TiffType.Double or TiffType.Long8 or TiffType.SLong8 or TiffType.Ifd8 => 8,
-            _ => 1,
-        };
-        if (size == 1)
-        {
-            return;
-        }
-
-        for (var i = 0; i + size <= value.Length; i += size)
-        {
-            value.Slice(i, size).Reverse();
-        }
     }
 }
 

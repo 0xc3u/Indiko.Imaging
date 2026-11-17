@@ -13,6 +13,12 @@ internal static class LabMath
     /// <summary>κ = (29/3)³ = 24389/27.</summary>
     public const float Kappa = 24389f / 27f;
 
+    /// <summary><see cref="Epsilon"/> in double precision.</summary>
+    public const double EpsilonExact = 216.0 / 24389.0;
+
+    /// <summary><see cref="Kappa"/> in double precision.</summary>
+    public const double KappaExact = 24389.0 / 27.0;
+
     private const float FootSlope = Kappa / 116f;
     private const float FootOffset = 16f / 116f;
     private const float InverseKnee = 6f / 29f;
@@ -24,6 +30,12 @@ internal static class LabMath
     /// <summary>The inverse of <see cref="F(float)"/>.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float FInverse(float f) => f > InverseKnee ? f * f * f : (116f * f - 16f) / Kappa;
+
+    /// <summary><see cref="F(float)"/> in double precision.</summary>
+    public static double F(double t) => t > EpsilonExact ? Math.Cbrt(t) : (KappaExact * t + 16) / 116;
+
+    /// <summary><see cref="FInverse(float)"/> in double precision.</summary>
+    public static double FInverse(double f) => f > 6.0 / 29.0 ? f * f * f : (116 * f - 16) / KappaExact;
 
     /// <summary><see cref="F(float)"/> in place.</summary>
     public static void F(Span<float> values)

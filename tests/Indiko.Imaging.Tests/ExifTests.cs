@@ -403,7 +403,7 @@ public sealed class ExifTests
         return b.ToArray();
     }
 
-    public static TheoryData<string> DamageKinds => ["loop", "overflow", "outside", "type", "truncated"];
+    public static TheoryData<string> DamageKinds => ["loop", "overflow", "outside", "type", "truncated", "duplicate"];
 
     private static byte[] DamageOf(string kind) => kind switch
     {
@@ -446,6 +446,15 @@ public sealed class ExifTests
             b.U16(500);
             b.Entry(0x829A, ExifDataType.Long, 1, 7);
         }),
+
+        // One tag twice in a directory: the first is kept.
+        "duplicate" => Damaged((b, at) =>
+        {
+            b.U16(2);
+            b.Entry(0x829A, ExifDataType.Long, 1, 7);
+            b.Entry(0x829A, ExifDataType.Long, 1, 8);
+            b.U32(0);
+        }),
         _ => throw new ArgumentException(kind),
     };
 
@@ -458,6 +467,23 @@ public sealed class ExifTests
         Assert.True(tolerant.HadDamage);
         Assert.Equal("Any", tolerant.Make); // what was intact is kept
         Assert.Throws<InvalidImageContentException>(() => ExifProfile.Parse(bytes, DecodeIntegrity.Strict));
+    }
+
+    [Fact]
+    public void ATruncatedIfd0KeepsWhatFitsAndHasNoNextDirectory()
+    {
+        // IFD0 declares three entries; one fits, and the four bytes after it would read as an IFD1
+        // offset pointing back at IFD0 if the directory were taken to end there.
+        var b = new Block(bigEndian: false);
+        b.Header(8);
+        b.U16(3);
+        b.Entry(0x010F, ExifDataType.Ascii, 2, 0x00000041);
+        b.U32(8);
+        var profile = ExifProfile.Parse(b.ToArray());
+        Assert.True(profile.HadDamage);
+        Assert.Equal("A", profile.Make);
+        Assert.Null(profile.GetThumbnail());
+        Assert.DoesNotContain(profile.Entries, e => e.Tag.Ifd == ExifIfd.Thumbnail);
     }
 
     [Fact]

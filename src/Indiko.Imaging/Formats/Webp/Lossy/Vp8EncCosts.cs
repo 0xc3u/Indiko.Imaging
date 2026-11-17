@@ -104,32 +104,32 @@ internal static class Vp8EncCosts
             }
             else if (v <= 6)
             {
-                probs = Vp8EncTables.Cat1Probs;
+                probs = Vp8Tables.Cat1;
                 min = 5;
             }
             else if (v <= 10)
             {
-                probs = Vp8EncTables.Cat2Probs;
+                probs = Vp8Tables.Cat2;
                 min = 7;
             }
             else if (v <= 18)
             {
-                probs = Vp8EncTables.Cat3Probs;
+                probs = Vp8Tables.Cat3;
                 min = 11;
             }
             else if (v <= 34)
             {
-                probs = Vp8EncTables.Cat4Probs;
+                probs = Vp8Tables.Cat4;
                 min = 19;
             }
             else if (v <= 66)
             {
-                probs = Vp8EncTables.Cat5Probs;
+                probs = Vp8Tables.Cat5;
                 min = 35;
             }
             else
             {
-                probs = Vp8EncTables.Cat6Probs;
+                probs = Vp8Tables.Cat6;
                 min = 67;
             }
 

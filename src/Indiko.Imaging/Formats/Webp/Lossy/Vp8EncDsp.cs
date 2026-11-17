@@ -1,9 +1,9 @@
-// The inverse transforms (InverseTransformAdd, InverseWht) and the 4×4 subblock predictors are
-// ported from the reference decoder in RFC 6386 "VP8 Data Format and Decoding Guide" (IETF, 2011),
-// section 20: idct_add.c (vp8_dixie_idct_add, vp8_dixie_walsh) and predict.c (predict_*_4x4,
-// predict_*_nxn). Copyright (c) 2010, 2011, Google Inc.; the code components of the RFC are under
-// the Revised BSD licence (IETF Trust). See NOTICE. They must match a decoder bit for bit, because
-// the encoder predicts from what the decoder will reconstruct. The forward transforms are this
+// The 4×4 subblock predictors are ported from the reference decoder in RFC 6386 "VP8 Data
+// Format and Decoding Guide" (IETF, 2011), section 20: predict.c (predict_*_4x4,
+// predict_*_nxn). Copyright (c) 2010, 2011, Google Inc.; the code components of the RFC are
+// under the Revised BSD licence (IETF Trust). See NOTICE. They must match a decoder bit for bit,
+// because the encoder predicts from what the decoder will reconstruct; for the same reason the
+// inverse transforms are the decoder's own (Vp8Transforms). The forward transforms are this
 // library's own: the specification defines only the inverse.
 
 using System.Runtime.CompilerServices;
@@ -74,56 +74,6 @@ internal static unsafe class Vp8EncDsp
         }
     }
 
-    /// <summary>
-    /// Inverse 4×4 DCT of <paramref name="coeffs"/> added to <paramref name="pred"/>, clamped, into
-    /// <paramref name="dst"/>. Bit-exact with RFC 6386, 14.4 (including the 16-bit intermediate).
-    /// </summary>
-    public static void InverseTransformAdd(short* coeffs, byte* pred, int predStride, byte* dst, int dstStride)
-    {
-        if (Sse41.IsSupported)
-        {
-            InverseTransformAddSse41(coeffs, pred, predStride, dst, dstStride);
-            return;
-        }
-
-        InverseTransformAddScalar(coeffs, pred, predStride, dst, dstStride);
-    }
-
-    /// <summary>The portable form of <see cref="InverseTransformAdd"/>, with the reference decoder's 16-bit intermediate.</summary>
-    internal static void InverseTransformAddScalar(short* coeffs, byte* pred, int predStride, byte* dst, int dstStride)
-    {
-        const int Cos = 20091; // cos(π/8)·√2 − 1, in 1/65536
-        const int Sin = 35468; // sin(π/8)·√2, in 1/65536
-        var tmp = stackalloc short[16];
-        for (var i = 0; i < 4; i++)
-        {
-            int ip0 = coeffs[i], ip4 = coeffs[4 + i], ip8 = coeffs[8 + i], ip12 = coeffs[12 + i];
-            var a1 = ip0 + ip8;
-            var b1 = ip0 - ip8;
-            var c1 = ((ip4 * Sin) >> 16) - (ip12 + ((ip12 * Cos) >> 16));
-            var d1 = ip4 + ((ip4 * Cos) >> 16) + ((ip12 * Sin) >> 16);
-            tmp[i] = (short)(a1 + d1);
-            tmp[12 + i] = (short)(a1 - d1);
-            tmp[4 + i] = (short)(b1 + c1);
-            tmp[8 + i] = (short)(b1 - c1);
-        }
-
-        for (var i = 0; i < 4; i++)
-        {
-            int t0 = tmp[i * 4], t1 = tmp[i * 4 + 1], t2 = tmp[i * 4 + 2], t3 = tmp[i * 4 + 3];
-            var a1 = t0 + t2;
-            var b1 = t0 - t2;
-            var c1 = ((t1 * Sin) >> 16) - (t3 + ((t3 * Cos) >> 16));
-            var d1 = t1 + ((t1 * Cos) >> 16) + ((t3 * Sin) >> 16);
-            dst[0] = Clamp255(pred[0] + ((a1 + d1 + 4) >> 3));
-            dst[3] = Clamp255(pred[3] + ((a1 - d1 + 4) >> 3));
-            dst[1] = Clamp255(pred[1] + ((b1 + c1 + 4) >> 3));
-            dst[2] = Clamp255(pred[2] + ((b1 - c1 + 4) >> 3));
-            pred += predStride;
-            dst += dstStride;
-        }
-    }
-
     private static void ForwardTransformSse41(byte* src, int srcStride, byte* pred, int predStride, short* output)
     {
         var d0 = Sse2.Subtract(Load4(src), Load4(pred));
@@ -132,7 +82,7 @@ internal static unsafe class Vp8EncDsp
         var d3 = Sse2.Subtract(Load4(src + 3 * srcStride), Load4(pred + 3 * predStride));
 
         // Horizontal pass on columns (each vector: one pixel position of all four rows).
-        Transpose(ref d0, ref d1, ref d2, ref d3);
+        Vp8Transforms.Transpose(ref d0, ref d1, ref d2, ref d3);
         var a0 = Sse2.Add(d0, d3);
         var a1 = Sse2.Add(d1, d2);
         var a2 = Sse2.Subtract(d1, d2);
@@ -146,7 +96,7 @@ internal static unsafe class Vp8EncDsp
         var t3 = Sse2.ShiftRightArithmetic(Sse2.Add(Sse2.Subtract(Sse41.MultiplyLow(a3, s1), Sse41.MultiplyLow(a2, c1)), r256), 9);
 
         // Vertical pass on rows.
-        Transpose(ref t0, ref t1, ref t2, ref t3);
+        Vp8Transforms.Transpose(ref t0, ref t1, ref t2, ref t3);
         a0 = Sse2.Add(t0, t3);
         a1 = Sse2.Add(t1, t2);
         a2 = Sse2.Subtract(t1, t2);
@@ -161,76 +111,8 @@ internal static unsafe class Vp8EncDsp
         Sse2.PackSignedSaturate(o2, o3).Store(output + 8);
     }
 
-    private static void InverseTransformAddSse41(short* coeffs, byte* pred, int predStride, byte* dst, int dstStride)
-    {
-        var lo = Vector128.Load(coeffs);
-        var hi = Vector128.Load(coeffs + 8);
-        var x0 = Sse41.ConvertToVector128Int32(lo);
-        var x1 = Sse41.ConvertToVector128Int32(Sse2.ShiftRightLogical128BitLane(lo, 8));
-        var x2 = Sse41.ConvertToVector128Int32(hi);
-        var x3 = Sse41.ConvertToVector128Int32(Sse2.ShiftRightLogical128BitLane(hi, 8));
-        var cos = Vector128.Create(20091);
-        var sin = Vector128.Create(35468);
-
-        // Vertical pass: the rows of coefficients are the vectors.
-        var a1 = Sse2.Add(x0, x2);
-        var b1 = Sse2.Subtract(x0, x2);
-        var c1 = Sse2.Subtract(Mul16(x1, sin), Sse2.Add(x3, Mul16(x3, cos)));
-        var d1 = Sse2.Add(Sse2.Add(x1, Mul16(x1, cos)), Mul16(x3, sin));
-        var t0 = Sse2.Add(a1, d1);
-        var t1 = Sse2.Add(b1, c1);
-        var t2 = Sse2.Subtract(b1, c1);
-        var t3 = Sse2.Subtract(a1, d1);
-
-        // The reference keeps the intermediate in 16 bits, as the scalar form does.
-        t0 = Truncate16(t0);
-        t1 = Truncate16(t1);
-        t2 = Truncate16(t2);
-        t3 = Truncate16(t3);
-
-        // Horizontal pass on the transposed rows.
-        Transpose(ref t0, ref t1, ref t2, ref t3);
-        a1 = Sse2.Add(t0, t2);
-        b1 = Sse2.Subtract(t0, t2);
-        c1 = Sse2.Subtract(Mul16(t1, sin), Sse2.Add(t3, Mul16(t3, cos)));
-        d1 = Sse2.Add(Sse2.Add(t1, Mul16(t1, cos)), Mul16(t3, sin));
-        var four = Vector128.Create(4);
-        var o0 = Sse2.ShiftRightArithmetic(Sse2.Add(Sse2.Add(a1, d1), four), 3);
-        var o1 = Sse2.ShiftRightArithmetic(Sse2.Add(Sse2.Add(b1, c1), four), 3);
-        var o2 = Sse2.ShiftRightArithmetic(Sse2.Add(Sse2.Subtract(b1, c1), four), 3);
-        var o3 = Sse2.ShiftRightArithmetic(Sse2.Add(Sse2.Subtract(a1, d1), four), 3);
-        Transpose(ref o0, ref o1, ref o2, ref o3);
-
-        var p01 = Sse2.PackSignedSaturate(Sse2.Add(o0, Load4(pred)), Sse2.Add(o1, Load4(pred + predStride)));
-        var p23 = Sse2.PackSignedSaturate(Sse2.Add(o2, Load4(pred + 2 * predStride)), Sse2.Add(o3, Load4(pred + 3 * predStride)));
-        var bytes = Sse2.PackUnsignedSaturate(p01, p23).AsUInt32();
-        *(uint*)dst = bytes.GetElement(0);
-        *(uint*)(dst + dstStride) = bytes.GetElement(1);
-        *(uint*)(dst + 2 * dstStride) = bytes.GetElement(2);
-        *(uint*)(dst + 3 * dstStride) = bytes.GetElement(3);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<int> Truncate16(Vector128<int> v) => Sse2.ShiftRightArithmetic(Sse2.ShiftLeftLogical(v, 16), 16);
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<int> Load4(byte* p) => Sse41.ConvertToVector128Int32(Vector128.CreateScalar(*(uint*)p).AsByte());
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<int> Mul16(Vector128<int> x, Vector128<int> k) => Sse2.ShiftRightArithmetic(Sse41.MultiplyLow(x, k), 16);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void Transpose(ref Vector128<int> r0, ref Vector128<int> r1, ref Vector128<int> r2, ref Vector128<int> r3)
-    {
-        var t0 = Sse2.UnpackLow(r0, r1);
-        var t1 = Sse2.UnpackLow(r2, r3);
-        var t2 = Sse2.UnpackHigh(r0, r1);
-        var t3 = Sse2.UnpackHigh(r2, r3);
-        r0 = Sse2.UnpackLow(t0.AsInt64(), t1.AsInt64()).AsInt32();
-        r1 = Sse2.UnpackHigh(t0.AsInt64(), t1.AsInt64()).AsInt32();
-        r2 = Sse2.UnpackLow(t2.AsInt64(), t3.AsInt64()).AsInt32();
-        r3 = Sse2.UnpackHigh(t2.AsInt64(), t3.AsInt64()).AsInt32();
-    }
 
     /// <summary>Copies a 4×4 prediction unchanged (an all-zero residual).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -276,41 +158,6 @@ internal static unsafe class Vp8EncDsp
             output[12 + i] = (short)((d1 - c1 + 1) >> 1);
         }
     }
-
-    /// <summary>Inverse Walsh–Hadamard transform, bit-exact with RFC 6386, 14.3.</summary>
-    public static void InverseWht(short* input, short* output)
-    {
-        var tmp = stackalloc int[16];
-        for (var i = 0; i < 4; i++)
-        {
-            int ip0 = input[i], ip4 = input[4 + i], ip8 = input[8 + i], ip12 = input[12 + i];
-            var a1 = ip0 + ip12;
-            var b1 = ip4 + ip8;
-            var c1 = ip4 - ip8;
-            var d1 = ip0 - ip12;
-            // The reference keeps the intermediate in 16 bits.
-            tmp[i] = (short)(a1 + b1);
-            tmp[4 + i] = (short)(c1 + d1);
-            tmp[8 + i] = (short)(a1 - b1);
-            tmp[12 + i] = (short)(d1 - c1);
-        }
-
-        for (var i = 0; i < 4; i++)
-        {
-            int t0 = tmp[i * 4], t1 = tmp[i * 4 + 1], t2 = tmp[i * 4 + 2], t3 = tmp[i * 4 + 3];
-            var a1 = t0 + t3;
-            var b1 = t1 + t2;
-            var c1 = t1 - t2;
-            var d1 = t0 - t3;
-            output[i * 4 + 0] = (short)((a1 + b1 + 3) >> 3);
-            output[i * 4 + 1] = (short)((c1 + d1 + 3) >> 3);
-            output[i * 4 + 2] = (short)((a1 - b1 + 3) >> 3);
-            output[i * 4 + 3] = (short)((d1 - c1 + 3) >> 3);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static byte Clamp255(int v) => (uint)v <= 255 ? (byte)v : v < 0 ? (byte)0 : (byte)255;
 
     // ---------------------------------------------------------------------------------------
     // Whole-block predictors (16×16 luma, 8×8 chroma). "top" points at the row above the block
@@ -366,7 +213,7 @@ internal static unsafe class Vp8EncDsp
             var delta = l - corner;
             for (var x = 0; x < n; x++)
             {
-                tmPred[row + x] = Clamp255(top[x] + delta);
+                tmPred[row + x] = Vp8Transforms.Clamp(top[x] + delta);
             }
         }
     }
@@ -486,7 +333,7 @@ internal static unsafe class Vp8EncDsp
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void TmRow(byte* d, byte* a, int delta, int row) =>
-        Fill(d, Clamp255(a[0] + delta), Clamp255(a[1] + delta), Clamp255(a[2] + delta), Clamp255(a[3] + delta), row);
+        Fill(d, Vp8Transforms.Clamp(a[0] + delta), Vp8Transforms.Clamp(a[1] + delta), Vp8Transforms.Clamp(a[2] + delta), Vp8Transforms.Clamp(a[3] + delta), row);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static byte Avg3(int x, int y, int z) => (byte)((x + 2 * y + z + 2) >> 2);

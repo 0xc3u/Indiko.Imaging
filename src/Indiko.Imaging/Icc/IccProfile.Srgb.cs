@@ -1,3 +1,5 @@
+using Indiko.Imaging.ColorSpaces;
+
 namespace Indiko.Imaging.Icc;
 
 /// <content>The built-in sRGB profiles and the sRGB equivalence test.</content>
@@ -47,22 +49,20 @@ public sealed partial class IccProfile
         }
 
         p.SetTag(IccTags.MediaWhitePoint, new IccXyzTag(IccXyz.D50));
-        p.SetTag(IccTags.RedColorant, new IccXyzTag(new IccXyz(m[0], m[3], m[6])));
-        p.SetTag(IccTags.GreenColorant, new IccXyzTag(new IccXyz(m[1], m[4], m[7])));
-        p.SetTag(IccTags.BlueColorant, new IccXyzTag(new IccXyz(m[2], m[5], m[8])));
-        IccCurveData trc = v4 ? IccParametricCurveTag.Srgb : IccCurveTag.Sample(SrgbToLinear, 1024);
+        p.SetTag(IccTags.RedColorant, new IccXyzTag(new IccXyz(m.M11, m.M21, m.M31)));
+        p.SetTag(IccTags.GreenColorant, new IccXyzTag(new IccXyz(m.M12, m.M22, m.M32)));
+        p.SetTag(IccTags.BlueColorant, new IccXyzTag(new IccXyz(m.M13, m.M23, m.M33)));
+        IccCurveData trc = v4 ? IccParametricCurveTag.Srgb : IccCurveTag.Sample(SrgbTransfer.ToLinear, 1024);
         p.SetTag(IccTags.RedTrc, trc);
         p.SetTag(IccTags.GreenTrc, trc);
         p.SetTag(IccTags.BlueTrc, trc);
         if (v4)
         {
-            p.SetTag(IccTags.ChromaticAdaptation, new IccS15Fixed16ArrayTag(IccMath.BradfordAdaptation(d65, IccXyz.D50)));
+            p.SetTag(IccTags.ChromaticAdaptation, new IccS15Fixed16ArrayTag(IccMath.BradfordAdaptation(d65, IccXyz.D50).ToRowMajor()));
         }
 
         return p;
     }
-
-    internal static double SrgbToLinear(double v) => v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
 
     /// <summary>
     /// Whether converting from this profile to sRGB would change no 8-bit value by more than

@@ -147,7 +147,7 @@ internal static unsafe class Vp8EncAnalysis
 
         // Spatial noise shaping: busier segments get a coarser step, flatter ones a finer step.
         var strength = options.SnsStrength / 100.0 * SnsScale;
-        var baseStep = (double)Vp8EncTables.AcQuant[baseQuant];
+        var baseStep = (double)Vp8Tables.AcQuantizer[baseQuant];
         Span<int> quants = stackalloc int[wanted];
         for (var s = 0; s < wanted; s++)
         {
@@ -225,7 +225,7 @@ internal static unsafe class Vp8EncAnalysis
 
     private static int StepToQuant(double step)
     {
-        var table = Vp8EncTables.AcQuant;
+        var table = Vp8Tables.AcQuantizer;
         var best = 0;
         for (var i = 1; i < 128; i++)
         {
@@ -240,13 +240,13 @@ internal static unsafe class Vp8EncAnalysis
 
     public static void Configure(ref Vp8EncSegment segment, int quant, in Vp8EncodeOptions options)
     {
-        var dc = Vp8EncTables.DcQuant[quant];
-        var ac = Vp8EncTables.AcQuant[quant];
+        var dc = Vp8Tables.DcQuantizer[quant];
+        var ac = Vp8Tables.AcQuantizer[quant];
         segment.Quant = quant;
         segment.Y1.Set(dc, ac, DcBias, AcBias);
         segment.Y2.Set(dc * 2, Math.Max(ac * 155 / 100, 8), Y2Bias, Y2Bias);
         var uvq = Math.Clamp(quant + UvQuantDelta, 0, 127);
-        segment.Uv.Set(Math.Min((int)Vp8EncTables.DcQuant[uvq], 132), Vp8EncTables.AcQuant[uvq], DcBias, UvAcBias);
+        segment.Uv.Set(Math.Min((int)Vp8Tables.DcQuantizer[uvq], 132), Vp8Tables.AcQuantizer[uvq], DcBias, UvAcBias);
 
         // Lagrange multipliers: squared error per bit, × 16, proportional to the squared step.
         var q2 = (double)ac * ac;

@@ -221,7 +221,7 @@ internal sealed unsafe class Vp8EncFrame
         Vp8EncAnalysis.Segment(this, _segmentMap);
         Vp8EncModes.InitCosts(this);
 
-        Vp8EncTables.DefaultCoeffProbs.CopyTo(Probs);
+        Vp8Tables.DefaultCoefficientProbabilities.CopyTo(Probs);
         var passes = Options.EntropyPasses;
         var allowI4 = true;
         for (var attempt = 0; ; attempt++)
@@ -234,7 +234,7 @@ internal sealed unsafe class Vp8EncFrame
                     // The cost model moves halfway from the defaults to the measured
                     // probabilities: taken whole, rare tokens look so expensive that the next
                     // pass avoids them further, which costs more distortion than it saves.
-                    var defaults = Vp8EncTables.DefaultCoeffProbs;
+                    var defaults = Vp8Tables.DefaultCoefficientProbabilities;
                     for (var i = 0; i < Probs.Length; i++)
                     {
                         Probs[i] = (byte)((Probs[i] + defaults[i] + 1) >> 1);
@@ -259,7 +259,7 @@ internal sealed unsafe class Vp8EncFrame
             // The first partition is limited to 2^19 bytes; subblock modes are what fills it.
             allowI4 = false;
             passes = 1;
-            Vp8EncTables.DefaultCoeffProbs.CopyTo(Probs);
+            Vp8Tables.DefaultCoefficientProbabilities.CopyTo(Probs);
         }
     }
 
