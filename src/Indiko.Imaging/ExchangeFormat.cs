@@ -1,15 +1,27 @@
 namespace Indiko.Imaging;
 
 /// <summary>
-/// A pixel layout for bringing pixels into an image or copying them out. Every
-/// <see cref="PixelFormat"/> storage has a member here, and so does every other common layout.
+/// A pixel layout for bringing pixels into an image or copying them out: the integer and float
+/// storages of <see cref="PixelFormat"/> in RGB(A), grey and alpha, the other common channel
+/// orders, and packed, signed and two-channel layouts. <see cref="ExchangeFormatExtensions"/>
+/// describes each one.
 /// </summary>
 /// <remarks>
 /// <para>Names give the channels in memory order, then the bits per channel.</para>
 /// <para>
+/// Multi-byte values are in the machine's byte order; the words of the packed layouts
+/// (<see cref="Bgr565"/>, <see cref="Bgra4444"/>, <see cref="Bgra5551"/>,
+/// <see cref="Rgba1010102"/>) are little-endian.
+/// </para>
+/// <para>
 /// Signed and two-channel layouts map onto storage as follows. Signed normalised values
-/// (-1..1) become (v + 1) / 2. Signed integers become (v + 32768) / 65535. Two-channel layouts
+/// (-1..1) become (v + 1) / 2; the most negative code (-128, -32768) reads as -1, like the one
+/// after it. Signed integers become (v + 128) / 255 or (v + 32768) / 65535. Two-channel layouts
 /// fill red and green, set blue to 0 and alpha to 1.
+/// </para>
+/// <para>
+/// Writing to an integer layout clamps to its range and rounds half up; writing to a float
+/// layout neither clamps nor rounds.
 /// </para>
 /// </remarks>
 public enum ExchangeFormat
@@ -27,6 +39,9 @@ public enum ExchangeFormat
 
     /// <summary>8-bit grey, alpha.</summary>
     GrayAlpha8,
+
+    /// <summary>8-bit grey, alpha, premultiplied.</summary>
+    GrayAlpha8Premultiplied,
 
     /// <summary>16-bit grey, alpha.</summary>
     GrayAlpha16,
@@ -48,6 +63,9 @@ public enum ExchangeFormat
 
     /// <summary>16-bit red, green, blue, alpha.</summary>
     Rgba16,
+
+    /// <summary>16-bit red, green, blue, alpha, premultiplied.</summary>
+    Rgba16Premultiplied,
 
     /// <summary>Half-float red, green, blue, alpha.</summary>
     RgbaF16,
@@ -99,6 +117,12 @@ public enum ExchangeFormat
     Rgba1010102,
 
     // ---- signed and two-channel ----
+
+    /// <summary>Two signed bytes (-128..127).</summary>
+    SByte2,
+
+    /// <summary>Four signed bytes (-128..127).</summary>
+    SByte4,
 
     /// <summary>Two signed normalised bytes (-1..1).</summary>
     NormalizedByte2,

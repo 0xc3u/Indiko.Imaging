@@ -42,7 +42,8 @@ public enum ColorModel : byte
 /// premultiplied by alpha. Channels are interleaved in canonical order.
 /// </summary>
 /// <remarks>
-/// Twenty storages cover everything the library processes. Any other layout -- swapped channel
+/// Five channel models in four component types, straight or premultiplied where there is alpha,
+/// cover everything the library processes. Any other layout -- swapped channel
 /// orders, packed or signed types -- is an <see cref="ExchangeFormat"/>, converted on the way in
 /// and out.
 /// </remarks>
@@ -96,6 +97,13 @@ public readonly record struct PixelFormat
 
     /// <summary>Whether there is an alpha channel.</summary>
     public bool HasAlpha => HasAlphaChannel(Model);
+
+    /// <summary>How alpha is held: none, straight or premultiplied.</summary>
+    public AlphaRepresentation Alpha =>
+        !HasAlpha ? AlphaRepresentation.None : Premultiplied ? AlphaRepresentation.Premultiplied : AlphaRepresentation.Straight;
+
+    /// <summary>Bits per component.</summary>
+    public int BitsPerComponent => BytesPerComponent * 8;
 
     /// <summary>Whether the pixel carries colour (three colour channels) rather than grey.</summary>
     public bool IsColor => Model is ColorModel.Rgb or ColorModel.Rgba;

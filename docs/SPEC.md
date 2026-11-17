@@ -46,26 +46,37 @@ in scope. Anything not listed is out of scope for version 1.
 
 ## 3. Pixel formats
 
-Exchange formats that can be read and written, mapped onto the four storages:
+Exchange formats (`ExchangeFormat`) that can be read and written, mapped onto the four storages
+(unsigned 8 and 16 bit, half and single float):
 
 - **8-bit per channel:**
   - alpha only;
-  - grey; grey + alpha;
+  - grey; grey + alpha, straight and premultiplied;
   - RGB in both channel orders;
-  - RGBA in all four common channel orders;
-  - straight and premultiplied variants of each.
-- **Packed:** 5-6-5; 4-4-4-4; 5-5-5-1; 10-10-10-2; byte×4; signed byte×2/×4; signed short×2/×4;
+  - RGBA in all four common channel orders, straight and premultiplied. Byte×4 is RGBA.
+- **Packed:** 5-6-5; 4-4-4-4; 5-5-5-1; 10-10-10-2; signed byte×2/×4; signed short×2/×4;
   normalised signed byte and short ×2/×4; 16-bit RG.
-- **16-bit per channel:** grey; grey + alpha; RGB; RGBA.
-- **Half float:** ×1, ×2, ×4, RGBA, with straight and premultiplied variants.
-- **32-bit float:** RGB, RGBA, vector RGBA, with straight and premultiplied variants.
+- **16-bit per channel:** grey; grey + alpha; RGB; RGBA, straight and premultiplied.
+- **Half float:** ×1, ×2, and RGBA (×4) straight and premultiplied.
+- **32-bit float:** RGB; RGBA (vector RGBA) straight and premultiplied.
 
-Every pixel type exposes:
+Each maps onto the storage that holds it without loss. The one exception is the most negative
+code of the normalised signed layouts (−128, −32768), which reads as −1 like the code after it.
+
+Every exchange format and every storage exposes:
 - bits per pixel;
-- component count and precision;
-- how alpha is represented: none, straight, premultiplied, or unknown.
+- channel count and the bits of each channel;
+- how alpha is represented: none, straight or premultiplied.
 
-Bulk conversion between any two of them is vectorised.
+Conversion rules:
+- Writing to an integer layout clamps to its range and rounds half up. Writing to a float layout
+  neither clamps nor rounds.
+- Multi-byte values are in the machine's byte order; the words of the packed layouts are
+  little-endian.
+- Bulk conversion between any two layouts works on rows in parallel. The pairs that dominate real
+  use (channel-order swaps, 3↔4 channels, 8-bit↔float, premultiplication, grey↔colour) have
+  vectorised paths. Every other pair goes through float RGBA. A vectorised path may differ from the
+  general one by at most one level, and only where it uses exact integer arithmetic.
 
 ## 4. Formats
 

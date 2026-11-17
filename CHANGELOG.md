@@ -32,6 +32,23 @@ All notable changes to this project are documented here. The format follows
   `PolaroidMatrix` (use `ColorMatrix(ColorMatrices.Lomograph)`); `ColorMatrix` takes an optional
   area like every other step.
 
+### Changed (pixel formats, SPEC §3)
+- `NormalizedShort2` and `NormalizedShort4` are held in float storage: 16-bit storage cannot
+  hold their 65535 values without loss (0 fell on a rounding boundary and came back as 1).
+- Writing signed and normalised layouts rounds half up like every other integer layout
+  (was half to even).
+- Un-premultiplying through the general path divides instead of multiplying by the reciprocal.
+- SPEC §3 states what is vectorised, the rounding and byte-order rules, and the one lossy code
+  of the normalised signed layouts; "unknown" alpha is gone, since every layout defines its alpha.
+
+### Added (pixel formats, SPEC §3)
+- Exchange formats `GrayAlpha8Premultiplied`, `Rgba16Premultiplied`, `SByte2` and `SByte4`.
+- Every `ExchangeFormat` describes itself (`BitsPerPixel`, `BytesPerPixel`, `ChannelCount`,
+  `ChannelBits`, `Alpha`, `Storage`); `PixelFormat.Alpha` and `BitsPerComponent`; the
+  `AlphaRepresentation` enum.
+- Tests for every exchange format in and out, for eighteen more vectorised pairs against the
+  general path, and for NaN written to 8 bits.
+
 ### Added (API review)
 - `Image.LoadAsync(string path)`.
 - `MetadataExtensions.GetIccProfile` and `SetIccProfile`, beside the EXIF, IPTC and XMP views.

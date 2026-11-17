@@ -317,21 +317,21 @@ internal sealed class VectorCodec : RowCodec
         _channels = format switch
         {
             ExchangeFormat.HalfSingle => 1,
-            ExchangeFormat.NormalizedByte4 or ExchangeFormat.NormalizedShort4 or ExchangeFormat.Short4 => 4,
+            ExchangeFormat.NormalizedByte4 or ExchangeFormat.NormalizedShort4 or ExchangeFormat.Short4 or ExchangeFormat.SByte4 => 4,
             _ => 2,
         };
     }
 
     private static int BytesOf(ExchangeFormat format) => format switch
     {
-        ExchangeFormat.HalfSingle or ExchangeFormat.NormalizedByte2 => 2,
-        ExchangeFormat.NormalizedByte4 or ExchangeFormat.NormalizedShort2 or ExchangeFormat.Short2
+        ExchangeFormat.HalfSingle or ExchangeFormat.NormalizedByte2 or ExchangeFormat.SByte2 => 2,
+        ExchangeFormat.NormalizedByte4 or ExchangeFormat.SByte4 or ExchangeFormat.NormalizedShort2 or ExchangeFormat.Short2
             or ExchangeFormat.Rg16 or ExchangeFormat.Half2 => 4,
         _ => 8,
     };
 
     private static bool HasAlphaOf(ExchangeFormat format) =>
-        format is ExchangeFormat.NormalizedByte4 or ExchangeFormat.NormalizedShort4 or ExchangeFormat.Short4;
+        format is ExchangeFormat.NormalizedByte4 or ExchangeFormat.NormalizedShort4 or ExchangeFormat.Short4 or ExchangeFormat.SByte4;
 
     public override void ToRgbaF(ReadOnlySpan<byte> source, Span<float> rgba, int count)
     {
@@ -360,6 +360,9 @@ internal sealed class VectorCodec : RowCodec
         }
     }
 
+    /// <summary>Round half up, as the 8- and 16-bit storages do.</summary>
+    private static float RoundHalfUp(float value) => MathF.Floor(value + 0.5f);
+
     private float ReadChannel(ReadOnlySpan<byte> source, int index) => _format switch
     {
         ExchangeFormat.HalfSingle or ExchangeFormat.Half2 => (float)MemoryMarshal.Cast<byte, Half>(source)[index],
@@ -368,6 +371,7 @@ internal sealed class VectorCodec : RowCodec
         ExchangeFormat.NormalizedShort2 or ExchangeFormat.NormalizedShort4 =>
             (Math.Max(MemoryMarshal.Cast<byte, short>(source)[index], (short)-32767) / 32767f + 1) * 0.5f,
         ExchangeFormat.Short2 or ExchangeFormat.Short4 => (MemoryMarshal.Cast<byte, short>(source)[index] + 32768) / 65535f,
+        ExchangeFormat.SByte2 or ExchangeFormat.SByte4 => ((sbyte)source[index] + 128) / 255f,
         _ => MemoryMarshal.Cast<byte, ushort>(source)[index] / 65535f,
     };
 
@@ -379,13 +383,16 @@ internal sealed class VectorCodec : RowCodec
                 MemoryMarshal.Cast<byte, Half>(destination)[index] = (Half)value;
                 break;
             case ExchangeFormat.NormalizedByte2 or ExchangeFormat.NormalizedByte4:
-                destination[index] = (byte)(sbyte)MathF.Round(Clamp01(value) * 254f - 127f);
+                destination[index] = (byte)(sbyte)RoundHalfUp(Clamp01(value) * 254f - 127f);
                 break;
             case ExchangeFormat.NormalizedShort2 or ExchangeFormat.NormalizedShort4:
-                MemoryMarshal.Cast<byte, short>(destination)[index] = (short)MathF.Round(Clamp01(value) * 65534f - 32767f);
+                MemoryMarshal.Cast<byte, short>(destination)[index] = (short)RoundHalfUp(Clamp01(value) * 65534f - 32767f);
                 break;
             case ExchangeFormat.Short2 or ExchangeFormat.Short4:
-                MemoryMarshal.Cast<byte, short>(destination)[index] = (short)(MathF.Round(Clamp01(value) * 65535f) - 32768);
+                MemoryMarshal.Cast<byte, short>(destination)[index] = (short)(RoundHalfUp(Clamp01(value) * 65535f) - 32768);
+                break;
+            case ExchangeFormat.SByte2 or ExchangeFormat.SByte4:
+                destination[index] = (byte)(sbyte)(RoundHalfUp(Clamp01(value) * 255f) - 128);
                 break;
             default:
                 MemoryMarshal.Cast<byte, ushort>(destination)[index] = ToU16(value);

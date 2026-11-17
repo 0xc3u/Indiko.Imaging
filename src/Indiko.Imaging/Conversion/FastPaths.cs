@@ -10,8 +10,10 @@ internal delegate void RowConversion(ReadOnlySpan<byte> source, Span<byte> desti
 
 /// <summary>
 /// Vectorised conversions for the pairs that dominate real use. Every one has a scalar tail, so
-/// any count is valid. Results equal the general path's except where noted (grey from colour
-/// uses 8-bit integer weights here: at most one level apart).
+/// any count is valid. Results equal the general path's except where noted, and then by at most
+/// one level: grey from colour uses 8-bit integer weights here, and un-premultiplying 8-bit values
+/// is exact integer rounding here, where the general path's float form can land one level lower
+/// on an exact half.
 /// </summary>
 internal static class FastPaths
 {

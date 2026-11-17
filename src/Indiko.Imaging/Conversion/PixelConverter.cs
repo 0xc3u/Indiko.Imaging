@@ -17,6 +17,7 @@ internal static class PixelConverter
         (ColorModel.Gray, ComponentType.U8, _) => ExchangeFormat.Gray8,
         (ColorModel.Gray, ComponentType.U16, _) => ExchangeFormat.Gray16,
         (ColorModel.GrayAlpha, ComponentType.U8, false) => ExchangeFormat.GrayAlpha8,
+        (ColorModel.GrayAlpha, ComponentType.U8, true) => ExchangeFormat.GrayAlpha8Premultiplied,
         (ColorModel.GrayAlpha, ComponentType.U16, false) => ExchangeFormat.GrayAlpha16,
         (ColorModel.Rgb, ComponentType.U8, _) => ExchangeFormat.Rgb8,
         (ColorModel.Rgb, ComponentType.U16, _) => ExchangeFormat.Rgb16,
@@ -24,6 +25,7 @@ internal static class PixelConverter
         (ColorModel.Rgba, ComponentType.U8, false) => ExchangeFormat.Rgba8,
         (ColorModel.Rgba, ComponentType.U8, true) => ExchangeFormat.Rgba8Premultiplied,
         (ColorModel.Rgba, ComponentType.U16, false) => ExchangeFormat.Rgba16,
+        (ColorModel.Rgba, ComponentType.U16, true) => ExchangeFormat.Rgba16Premultiplied,
         (ColorModel.Rgba, ComponentType.F16, false) => ExchangeFormat.RgbaF16,
         (ColorModel.Rgba, ComponentType.F16, true) => ExchangeFormat.RgbaF16Premultiplied,
         (ColorModel.Rgba, ComponentType.F32, false) => ExchangeFormat.RgbaF32,
@@ -31,14 +33,21 @@ internal static class PixelConverter
         _ => null,
     };
 
-    /// <summary>The storage that holds an exchange layout without loss.</summary>
+    /// <summary>
+    /// The storage that holds an exchange layout without loss, but for the most negative code of
+    /// the signed normalised layouts, which reads as the one after it.
+    /// </summary>
     public static PixelFormat StorageFor(ExchangeFormat format) => format switch
     {
         ExchangeFormat.Alpha8 => PixelFormat.Alpha8,
         ExchangeFormat.Gray8 => PixelFormat.Gray8,
         ExchangeFormat.Gray16 => PixelFormat.Gray16,
         ExchangeFormat.GrayAlpha8 => PixelFormat.GrayAlpha8,
-        ExchangeFormat.GrayAlpha16 => new PixelFormat(ColorModel.GrayAlpha, ComponentType.U16),
+        ExchangeFormat.GrayAlpha8Premultiplied => PixelFormat.GrayAlpha8.WithPremultiplied(true),
+        ExchangeFormat.GrayAlpha16 => PixelFormat.GrayAlpha16,
+        ExchangeFormat.Rgba16Premultiplied => PixelFormat.Rgba16Premultiplied,
+        ExchangeFormat.SByte2 => PixelFormat.Rgb8,
+        ExchangeFormat.SByte4 => PixelFormat.Rgba8,
         ExchangeFormat.Rgb8 or ExchangeFormat.Bgr8 or ExchangeFormat.Bgr565 => PixelFormat.Rgb8,
         ExchangeFormat.Rgb16 or ExchangeFormat.Rg16 => PixelFormat.Rgb16,
         ExchangeFormat.RgbF32 => PixelFormat.RgbF32,
@@ -46,13 +55,18 @@ internal static class PixelConverter
             or ExchangeFormat.Bgra4444 or ExchangeFormat.Bgra5551 => PixelFormat.Rgba8,
         ExchangeFormat.Rgba8Premultiplied or ExchangeFormat.Bgra8Premultiplied or ExchangeFormat.Argb8Premultiplied
             or ExchangeFormat.Abgr8Premultiplied => PixelFormat.Rgba8Premultiplied,
-        ExchangeFormat.Rgba16 or ExchangeFormat.Rgba1010102 or ExchangeFormat.NormalizedShort4 or ExchangeFormat.Short4 => PixelFormat.Rgba16,
+        ExchangeFormat.Rgba16 or ExchangeFormat.Rgba1010102 or ExchangeFormat.Short4 => PixelFormat.Rgba16,
+
+        // (v / 32767 + 1) / 2 has 65535 values a half level apart from 16-bit storage's: 0 lands
+        // exactly on a rounding boundary. Float storage holds every one.
+        ExchangeFormat.NormalizedShort4 => PixelFormat.RgbaF32,
+        ExchangeFormat.NormalizedShort2 => PixelFormat.RgbF32,
         ExchangeFormat.RgbaF16 => PixelFormat.RgbaF16,
-        ExchangeFormat.RgbaF16Premultiplied => new PixelFormat(ColorModel.Rgba, ComponentType.F16, true),
+        ExchangeFormat.RgbaF16Premultiplied => PixelFormat.RgbaF16Premultiplied,
         ExchangeFormat.RgbaF32 => PixelFormat.RgbaF32,
         ExchangeFormat.RgbaF32Premultiplied => PixelFormat.RgbaF32Premultiplied,
         ExchangeFormat.NormalizedByte4 => PixelFormat.Rgba16,
-        ExchangeFormat.NormalizedByte2 or ExchangeFormat.NormalizedShort2 or ExchangeFormat.Short2 => PixelFormat.Rgb16,
+        ExchangeFormat.NormalizedByte2 or ExchangeFormat.Short2 => PixelFormat.Rgb16,
         ExchangeFormat.HalfSingle or ExchangeFormat.Half2 => new PixelFormat(ColorModel.Rgb, ComponentType.F16),
         _ => throw new ArgumentOutOfRangeException(nameof(format)),
     };
@@ -79,6 +93,7 @@ internal static class PixelConverter
             ExchangeFormat.Bgr565 or ExchangeFormat.Bgra4444 or ExchangeFormat.Bgra5551 or ExchangeFormat.Rgba1010102 => new PackedCodec(format),
             ExchangeFormat.NormalizedByte2 or ExchangeFormat.NormalizedByte4 or ExchangeFormat.NormalizedShort2
                 or ExchangeFormat.NormalizedShort4 or ExchangeFormat.Short2 or ExchangeFormat.Short4
+                or ExchangeFormat.SByte2 or ExchangeFormat.SByte4
                 or ExchangeFormat.Rg16 or ExchangeFormat.HalfSingle or ExchangeFormat.Half2 => new VectorCodec(format),
             _ => CodecFor(StorageFor(format)),
         };
@@ -212,11 +227,19 @@ internal static class PixelConverter
     {
         for (var i = 0; i < rgba.Length; i += 4)
         {
+            // A division rather than a multiplication by the reciprocal: one rounding, not two,
+            // so 8-bit values land on the same level as the exact integer form.
             var a = rgba[i + 3];
-            var k = a > 0 ? 1 / a : 0;
-            rgba[i] *= k;
-            rgba[i + 1] *= k;
-            rgba[i + 2] *= k;
+            if (a > 0)
+            {
+                rgba[i] /= a;
+                rgba[i + 1] /= a;
+                rgba[i + 2] /= a;
+            }
+            else
+            {
+                rgba[i] = rgba[i + 1] = rgba[i + 2] = 0;
+            }
         }
     }
 }
