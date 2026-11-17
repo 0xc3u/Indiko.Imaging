@@ -66,11 +66,11 @@ public sealed class WuQuantizer : ColorQuantizer
         var width = pixels.Width;
         var rows = (pixels.Height + step - 1) / step;
 
-        // One band per thread: each band fills a histogram of its own (1.7 MB), so many small
-        // bands would cost more in clearing and merging histograms than they gain in balance.
+        // One band per thread, at most eight: each band fills a histogram of its own (1.7 MB),
+        // and allocating and merging those serially soon costs more than the counting they share.
         // The sums are integers (the squares exactly representable), so the order is immaterial.
         var threads = Math.Max(1, configuration.MaxDegreeOfParallelism);
-        var bands = (long)rows * width / step < 256 * 1024 ? 1 : Math.Min(threads, Math.Max(1, rows / 8));
+        var bands = (long)rows * width / step < 256 * 1024 ? 1 : Math.Min(Math.Min(threads, 8), Math.Max(1, rows / 8));
         var perBand = (rows + bands - 1) / bands;
         Parallel.For(0, bands, new ParallelOptions { MaxDegreeOfParallelism = threads }, band =>
         {

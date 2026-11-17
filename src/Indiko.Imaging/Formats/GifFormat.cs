@@ -1,3 +1,5 @@
+using Indiko.Imaging.Formats.Gif;
+
 namespace Indiko.Imaging.Formats;
 
 /// <summary>GIF87a and GIF89a.</summary>
@@ -12,6 +14,15 @@ internal sealed class GifFormat : ImageFormat
     public override int HeaderSize => 6;
 
     public override bool CanIdentify => true;
+
+    public override bool CanDecode => true;
+
+    public override bool CanEncode => true;
+
+    public override ImageEncoder CreateEncoder() => new GifEncoder();
+
+    internal override Image Decode(ImageSource source, LoadOptions options) =>
+        GifDecoder.Decode(source.GetAllMemory(), options);
 
     public override bool IsMatch(ReadOnlySpan<byte> header) =>
         header.StartsWith("GIF87a"u8) || header.StartsWith("GIF89a"u8);

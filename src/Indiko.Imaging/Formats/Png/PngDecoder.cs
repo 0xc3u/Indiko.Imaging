@@ -92,6 +92,11 @@ internal sealed class PngDecoder
                     break;
                 case PngChunk.Actl:
                     animated = true;
+                    if (body.Length >= 8)
+                    {
+                        _metadata.LoopCount = (int)Math.Min(int.MaxValue, BinaryPrimitives.ReadUInt32BigEndian(body.Span[4..]));
+                    }
+
                     break;
                 case PngChunk.Fctl when body.Length >= 26:
                 {

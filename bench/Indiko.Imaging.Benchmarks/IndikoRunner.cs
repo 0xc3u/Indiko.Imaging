@@ -23,7 +23,7 @@ public sealed class IndikoRunner : ScenarioRunner
         // Every format identifies; the catalog's identify scenarios need nothing more.
         ScenarioKind.Identify => true,
         ScenarioKind.Decode or ScenarioKind.DecodeToSize => CanDecode(scenario.Input) && (scenario.Id != "decode/tiff-ccitt-g4" || CcittAvailable.Value),
-        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg" or "tiff",
+        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg" or "tiff" or "gif",
         ScenarioKind.Convert => CanDecode(scenario.Input),
         ScenarioKind.Process => CanDecode(scenario.Input) && (scenario.OptionalArg("overlay") is not { } overlay || CanDecode(overlay)),
         ScenarioKind.Pipeline => scenario.Id == "pipeline/thumbnail-jpeg",
@@ -164,8 +164,29 @@ public sealed class IndikoRunner : ScenarioRunner
             },
             Predictor = scenario.OptionalArg("predictor") == "horizontal" ? Formats.Tiff.TiffPredictor.Horizontal : Formats.Tiff.TiffPredictor.None,
         },
+        "gif" => new Formats.Gif.GifEncoder
+        {
+            Quantizer = scenario.OptionalArg("quantizer") switch
+            {
+                "octree" => new Processing.Quantization.OctreeQuantizer
+                {
+                    MaxColors = int.Parse(scenario.OptionalArg("colors") ?? "256", System.Globalization.CultureInfo.InvariantCulture),
+                    Dithering = GifDither(scenario),
+                },
+                _ => new Processing.Quantization.WuQuantizer
+                {
+                    MaxColors = int.Parse(scenario.OptionalArg("colors") ?? "256", System.Globalization.CultureInfo.InvariantCulture),
+                    Dithering = GifDither(scenario),
+                },
+            },
+        },
         var f => throw new NotSupportedException(f),
     };
+
+    private static Processing.Quantization.Dithering GifDither(Scenario scenario) =>
+        scenario.OptionalArg("dither") is null or "floyd-steinberg"
+            ? Processing.Quantization.Dithering.FloydSteinberg
+            : Processing.Quantization.Dithering.None;
 
     private void SetupConvert(Scenario scenario, byte[] bytes)
     {

@@ -108,8 +108,11 @@ public sealed class PngEncoder : ImageEncoder
     /// <summary>The quantiser for <see cref="PngColorType.Palette"/>.</summary>
     public ColorQuantizer Quantizer { get; init; } = new WuQuantizer();
 
-    /// <summary>For animations: how many times to play; 0 loops forever.</summary>
-    public int RepeatCount { get; init; }
+    /// <summary>
+    /// For animations: how many times to play; 0 loops forever. Null takes
+    /// <see cref="ImageMetadata.LoopCount"/>, and loops forever when that is not set either.
+    /// </summary>
+    public int? RepeatCount { get; init; }
 
     /// <inheritdoc/>
     protected override void EncodeCore(Image image, Stream destination)
@@ -146,7 +149,7 @@ public sealed class PngEncoder : ImageEncoder
         {
             Span<byte> actl = stackalloc byte[8];
             BinaryPrimitives.WriteUInt32BigEndian(actl, (uint)image.Frames.Count);
-            BinaryPrimitives.WriteUInt32BigEndian(actl[4..], (uint)RepeatCount);
+            BinaryPrimitives.WriteUInt32BigEndian(actl[4..], (uint)Math.Max(0, RepeatCount ?? image.Metadata.LoopCount ?? 0));
             output.Write(PngChunk.Actl, actl);
         }
 
