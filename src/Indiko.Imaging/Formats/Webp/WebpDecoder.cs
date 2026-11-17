@@ -132,7 +132,6 @@ public sealed class WebpDecoder
             Vp8LDecoder.Decode(bitstream, frame.Width, frame.Height, headerless: false, argb.AsSpan(0, count), configuration);
 
             // 0xAARRGGBB in memory on a little-endian machine is B, G, R, A.
-            var source = MemoryMarshal.AsBytes(argb.AsSpan(0, count));
             if (!BitConverter.IsLittleEndian)
             {
                 for (var i = 0; i < count; i++)
@@ -142,9 +141,25 @@ public sealed class WebpDecoder
             }
 
             var rowBytes = frame.Width * 4;
-            for (var y = 0; y < frame.Height; y++)
+            var width = frame.Width;
+            void ConvertRows(int from, int to)
             {
-                Conversion.PixelConverter.Convert(ExchangeFormat.Bgra8, source.Slice(y * rowBytes, rowBytes), pixels.Format, pixels.GetRow(y), frame.Width);
+                var all = MemoryMarshal.AsBytes(argb.AsSpan(0, count));
+                for (var y = from; y < to; y++)
+                {
+                    Conversion.PixelConverter.Convert(ExchangeFormat.Bgra8, all.Slice(y * rowBytes, rowBytes), pixels.Format, pixels.GetRow(y), width);
+                }
+            }
+
+            var bands = Math.Min(configuration.MaxDegreeOfParallelism, count / (512 * 1024));
+            if (bands > 1)
+            {
+                var per = (frame.Height + bands - 1) / bands;
+                Parallel.For(0, bands, new ParallelOptions { MaxDegreeOfParallelism = bands }, b => ConvertRows(b * per, Math.Min(frame.Height, (b + 1) * per)));
+            }
+            else
+            {
+                ConvertRows(0, frame.Height);
             }
         }
         finally
@@ -215,7 +230,12 @@ public sealed class WebpDecoder
                     {
                         var info = frames[batchStart + i];
                         var canvas = PixelBuffer.Allocate(configuration.Allocator, width, height, PixelFormat.Rgba8, clear: false, configuration.PreferContiguousBuffers);
-                        if (previous is null)
+                        var covers = !info.Blend && info.X == 0 && info.Y == 0 && info.Width >= width && info.Height >= height;
+                        if (covers)
+                        {
+                            // The frame replaces every pixel: nothing earlier shows through.
+                        }
+                        else if (previous is null)
                         {
                             FillRect(canvas, 0, 0, width, height, fill);
                         }
