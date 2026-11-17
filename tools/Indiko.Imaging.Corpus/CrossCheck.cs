@@ -373,6 +373,18 @@ internal static class CrossCheck
             Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {$"{width}x{height}",-14} vp8 q75 m{method}  {file.Length,10:N0} B  PSNR {psnr:0.00} dB {error}");
         }
 
+        // One flat colour: every macroblock skipped, an empty token partition.
+        var flat = new byte[96 * 64 * 4];
+        for (var i = 0; i < flat.Length; i += 4)
+        {
+            (flat[i], flat[i + 1], flat[i + 2], flat[i + 3]) = ((byte)90, (byte)160, (byte)200, (byte)255);
+        }
+
+        var flatFile = WrapVp8(Vp8Encoder.Encode(flat, 96, 64, 96 * 4, new Vp8EncodeOptions(75, 4, 1, 50, 60, 0, 4), ImagingConfiguration.Default));
+        var flatError = Vp8Decode(flatFile, 96, 64, flat, out var flatPsnr);
+        var flatOk = flatError is null && flatPsnr > 40;
+        failures += flatOk ? 0 : 1;
+        Console.WriteLine($"{(flatOk ? "ok  " : "FAIL")}  {"96x64 flat",-14} vp8 q75 m4  {flatFile.Length,10:N0} B  PSNR {flatPsnr:0.00} dB {flatError}");
         return failures;
     }
 
