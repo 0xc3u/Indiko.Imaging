@@ -204,6 +204,16 @@ public sealed partial class Image : IDisposable
 
         var image = format.Decode(source, options);
         image.Metadata.SourceFormat = format;
+        try
+        {
+            Icc.IccDecodeHandling.Apply(image, options);
+        }
+        catch
+        {
+            image.Dispose();
+            throw;
+        }
+
         return image;
     }
 
