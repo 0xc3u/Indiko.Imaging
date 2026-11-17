@@ -388,11 +388,12 @@ internal sealed class JpegMetadataReader(LoadOptions options)
 
         // The scale the luma table implies (its sum against Annex K's) gives the quality to within
         // rounding; the neighbours around it decide.
-        long sum = 0, baseSum = 0;
+        long sum = 0, baseSum = 0, total = 0;
         for (var i = 0; i < 64; i++)
         {
             sum += luma[i];
             baseSum += JpegEncoder.LumaBase[i];
+            total += luma[i] + (chroma?[i] ?? 0);
         }
 
         var scale = sum * 100.0 / baseSum;
@@ -401,10 +402,11 @@ internal sealed class JpegMetadataReader(LoadOptions options)
         var bestError = double.MaxValue;
         for (var q = guess <= 30 ? 1 : guess - 3; q <= Math.Min(100, guess + 3); q++) // clamping to 255 hides low qualities: search all of them
         {
-            var error = Error(luma, JpegEncoder.ScaledTable(JpegEncoder.LumaBase, q));
+            var tableScale = q < 50 ? 5000 / q : 200 - q * 2;
+            var error = Error(luma, JpegEncoder.LumaBase, tableScale);
             if (chroma is not null)
             {
-                error += Error(chroma, JpegEncoder.ScaledTable(JpegEncoder.ChromaBase, q));
+                error += Error(chroma, JpegEncoder.ChromaBase, tableScale);
             }
 
             if (error < bestError)
@@ -416,15 +418,15 @@ internal sealed class JpegMetadataReader(LoadOptions options)
 
         // Tables unlike Annex K's (a custom design) have no meaningful quality: an average
         // deviation of more than a quarter of the table values means "not scaled Annex K".
-        var total = luma.Sum(v => (double)v) + (chroma?.Sum(v => (double)v) ?? 0);
-        return bestError <= total / 4 ? best : null;
+        return bestError <= total / 4.0 ? best : null;
 
-        static double Error(ushort[] actual, ushort[] expected)
+        // The distance to the base table as the encoder scales it (JpegEncoder.ScaledTable), without building it.
+        static long Error(ushort[] actual, byte[] baseTable, int scale)
         {
-            var sum = 0.0;
+            long sum = 0;
             for (var i = 0; i < 64; i++)
             {
-                sum += Math.Abs(actual[i] - expected[i]);
+                sum += Math.Abs(actual[i] - Math.Clamp((baseTable[i] * scale + 50) / 100, 1, 255));
             }
 
             return sum;

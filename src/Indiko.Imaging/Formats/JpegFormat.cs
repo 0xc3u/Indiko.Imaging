@@ -31,6 +31,10 @@ internal sealed class JpegFormat : ImageFormat
         var collector = new Jpeg.JpegMetadataReader(options);
         int width = 0, height = 0, components = 0, precision = 0;
 
+        // Frame headers, quantisation tables and the small APP0/APP14 segments are read into the
+        // stack; only metadata blocks need arrays of their own.
+        Span<byte> small = stackalloc byte[1024];
+
         while (!reader.AtEnd)
         {
             // Markers may be preceded by any number of fill bytes.
@@ -62,9 +66,10 @@ internal sealed class JpegFormat : ImageFormat
             }
 
             var next = reader.Position + length;
-            if (IsStartOfFrame(marker))
+            if (IsStartOfFrame(marker) && length <= small.Length)
             {
-                var frame = reader.ReadBytes(length, length);
+                var frame = small[..length];
+                reader.Read(frame);
                 if (frame.Length >= 6)
                 {
                     precision = frame[0];
@@ -74,6 +79,12 @@ internal sealed class JpegFormat : ImageFormat
                 }
 
                 collector.Segment(marker, frame);
+            }
+            else if (marker is 0xDB or 0xE0 or 0xEE && length <= small.Length)
+            {
+                var body = small[..length];
+                reader.Read(body);
+                collector.Segment(marker, body);
             }
             else if (marker is 0xDB or 0xE0 or 0xEE || (!options.SkipMetadata && length <= options.MaxAncillaryBytes && marker is 0xE1 or 0xE2 or 0xED or 0xFE))
             {

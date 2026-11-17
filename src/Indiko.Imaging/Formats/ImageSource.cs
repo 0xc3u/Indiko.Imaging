@@ -236,13 +236,15 @@ internal abstract class ImageSource : IDisposable
 }
 
 /// <summary>
-/// Sequential reading over an <see cref="ImageSource"/> through a small window, for header
-/// parsing. Every read is bounds-checked: running past the end is malformed content.
+/// Sequential reading over an <see cref="ImageSource"/>, for header parsing: straight from the
+/// bytes when the source is in memory, otherwise through a small window. Every read is
+/// bounds-checked: running past the end is malformed content.
 /// </summary>
 internal sealed class SourceReader
 {
     private readonly ImageSource _source;
-    private readonly byte[] _window = new byte[8192];
+    private readonly ReadOnlyMemory<byte> _memory;
+    private readonly byte[]? _window;
     private long _windowStart;
     private int _windowLength;
 
@@ -251,6 +253,10 @@ internal sealed class SourceReader
         _source = source;
         Position = position;
         _windowStart = -1;
+        if (!source.TryGetMemory(out _memory))
+        {
+            _window = new byte[8192];
+        }
     }
 
     public long Position { get; set; }
@@ -263,6 +269,16 @@ internal sealed class SourceReader
 
     public byte ReadByte()
     {
+        if (_window is null)
+        {
+            if ((ulong)Position >= (ulong)_memory.Length)
+            {
+                throw new InvalidImageContentException($"Unexpected end of data at offset {Position}.");
+            }
+
+            return _memory.Span[(int)Position++];
+        }
+
         if (Position < _windowStart || Position >= _windowStart + _windowLength)
         {
             Fill();
@@ -273,7 +289,16 @@ internal sealed class SourceReader
 
     public void Read(Span<byte> destination)
     {
-        if (destination.Length <= _window.Length)
+        if (_window is null)
+        {
+            if (Position < 0 || Position + destination.Length > _memory.Length)
+            {
+                throw new InvalidImageContentException($"Unexpected end of data at offset {Position}.");
+            }
+
+            _memory.Span.Slice((int)Position, destination.Length).CopyTo(destination);
+        }
+        else if (destination.Length <= _window.Length)
         {
             if (Position < _windowStart || Position + destination.Length > _windowStart + _windowLength)
             {
@@ -347,7 +372,7 @@ internal sealed class SourceReader
     private void Fill()
     {
         _windowStart = Position;
-        _windowLength = _source.ReadAt(Position, _window);
+        _windowLength = _source.ReadAt(Position, _window!);
         if (_windowLength == 0)
         {
             throw new InvalidImageContentException($"Unexpected end of data at offset {Position}.");
