@@ -105,7 +105,7 @@ public sealed class WebpEncoder : ImageEncoder
         Validate(image);
         var metadata = image.Metadata;
         var icc = SkipMetadata ? null : metadata.Icc;
-        var exif = SkipMetadata ? null : metadata.Exif;
+        var exif = SkipMetadata || metadata.Exif is null ? null : EncodingDefaults.Exif(metadata.Exif, image.Width, image.Height);
         var xmp = SkipMetadata ? null : metadata.Xmp;
         var quality = Math.Clamp(Quality ?? metadata.Quality ?? 75, 0, 100);
         var animated = image.Frames.Count > 1;
