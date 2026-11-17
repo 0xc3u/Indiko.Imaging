@@ -92,3 +92,46 @@ Third-party notices:
 
     The same document grants a royalty-free patent licence for implementations
     of VP8 (RFC 6386 section 20.27).
+
+  VP8 lossy encoder (src/Indiko.Imaging/Formats/Webp/Lossy/Vp8EncTables.cs,
+  Vp8EncDsp.cs, Vp8EncBoolWriter.cs, Vp8EncModes.cs)
+    Tables, the inverse transforms, the subblock predictors, the boolean
+    encoder's interval arithmetic and the mode trees are ported from RFC 6386,
+    "VP8 Data Format and Decoding Guide" (J. Bankoski et al., IETF, November
+    2011), sections 7, 11, 13, 14 and its reference decoder source in section 20
+    (bool_decoder.h, dequant_data.h, idct_add.c, modemv_data.h, predict.c,
+    tokens.c, vp8_prob_data.h). Copyright (c) 2011 IETF Trust and the persons
+    identified as the document authors; code components copyright (c) 2010, 2011,
+    Google Inc. Code components of IETF documents are licensed under the Revised
+    BSD License (IETF Trust Legal Provisions); the reference source carries:
+
+      Copyright (c) 2010, 2011, Google Inc.  All rights reserved.
+
+      Redistribution and use in source and binary forms, with or without
+      modification, are permitted provided that the following conditions
+      are met:
+
+      o  Redistributions of source code must retain the above copyright
+         notice, this list of conditions and the following disclaimer.
+
+      o  Redistributions in binary form must reproduce the above copyright
+         notice, this list of conditions and the following disclaimer in
+         the documentation and/or other materials provided with the
+         distribution.
+
+      o  Neither the name of Google nor the names of its contributors may
+         be used to endorse or promote products derived from this software
+         without specific prior written permission.
+
+      THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+      "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+      LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+      A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT
+      HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+      INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+      BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS
+      OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+      AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+      LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY
+      WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+      POSSIBILITY OF SUCH DAMAGE.
