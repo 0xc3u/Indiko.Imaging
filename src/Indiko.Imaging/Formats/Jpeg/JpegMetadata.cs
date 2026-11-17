@@ -76,7 +76,8 @@ internal sealed class JpegMetadataReader(LoadOptions options)
     private readonly ushort[]?[] _quant = new ushort[4][];
     private SortedDictionary<int, byte[]>? _icc;
     private List<byte>? _photoshop;
-    private Dictionary<string, (byte[] Data, bool[] Filled)>? _extended;
+    private Dictionary<string, (uint Length, SortedDictionary<uint, byte[]> Parts)>? _extended;
+    private long _extendedBytes;
     private int[]? _sampling; // H, V per component
     private int _components;
     private bool _jfif;
@@ -219,6 +220,7 @@ internal sealed class JpegMetadataReader(LoadOptions options)
             return;
         }
 
+        // Parts are kept as they come, so memory follows what the file holds, not what it claims.
         _extended ??= [];
         if (!_extended.TryGetValue(guid, out var entry))
         {
@@ -227,20 +229,41 @@ internal sealed class JpegMetadataReader(LoadOptions options)
                 return; // a bound on what hostile input can make us hold
             }
 
-            entry = (new byte[length], new bool[(length + 1023) / 1024]);
+            entry = (length, []);
             _extended[guid] = entry;
         }
 
-        if (entry.Data.Length != length)
+        if (entry.Length != length || _extendedBytes + part.Length > options.MaxAncillaryBytes)
         {
             return;
         }
 
-        part.CopyTo(entry.Data.AsSpan((int)offset));
-        for (var k = offset / 1024; k < (offset + part.Length + 1023) / 1024 && k < entry.Filled.Length; k++)
+        _extendedBytes += part.Length;
+        entry.Parts[offset] = part.ToArray();
+    }
+
+    /// <summary>The extended XMP of <paramref name="guid"/> when its parts cover it exactly, else null.</summary>
+    private byte[]? Extended(string guid)
+    {
+        if (_extended is null || !_extended.TryGetValue(guid, out var entry))
         {
-            entry.Filled[k] = true;
+            return null;
         }
+
+        var data = new byte[entry.Length];
+        var covered = 0u;
+        foreach (var (offset, part) in entry.Parts)
+        {
+            if (offset > covered)
+            {
+                return null; // a gap
+            }
+
+            part.CopyTo(data.AsSpan((int)offset));
+            covered = Math.Max(covered, offset + (uint)part.Length);
+        }
+
+        return covered == entry.Length ? data : null;
     }
 
     /// <summary>Everything collected, with the format metadata attached.</summary>
@@ -256,10 +279,9 @@ internal sealed class JpegMetadataReader(LoadOptions options)
             Photoshop([.. _photoshop]);
         }
 
-        if (_metadata.Xmp is { } xmp && _extended is not null && XmpProfile.ExtendedGuid(xmp) is { } guid
-            && _extended.TryGetValue(guid, out var extended) && Array.TrueForAll(extended.Filled, f => f))
+        if (_metadata.Xmp is { } xmp && _extended is not null && XmpProfile.ExtendedGuid(xmp) is { } guid && Extended(guid) is { } extended)
         {
-            _metadata.Xmp = XmpProfile.MergeExtended(xmp, extended.Data);
+            _metadata.Xmp = XmpProfile.MergeExtended(xmp, extended);
         }
 
         _jpeg.ColorType = ColorType();
