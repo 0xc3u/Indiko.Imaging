@@ -58,6 +58,13 @@ public sealed class ImageMetadata
     /// <summary>The format the image was read from, or null for an image made in memory.</summary>
     public ImageFormat? SourceFormat { get; set; }
 
+    /// <summary>
+    /// For animations: how many times the animation plays, 0 for forever, or null when the file
+    /// does not say. A GIF's loop extension counts repetitions after the first showing, so a GIF
+    /// repeating twice reads as 3.
+    /// </summary>
+    public int? LoopCount { get; set; }
+
     /// <summary>A deep copy.</summary>
     public ImageMetadata Clone() => new()
     {
@@ -67,6 +74,7 @@ public sealed class ImageMetadata
         Iptc = (byte[]?)Iptc?.Clone(),
         Xmp = (byte[]?)Xmp?.Clone(),
         SourceFormat = SourceFormat,
+        LoopCount = LoopCount,
     };
 }
 
