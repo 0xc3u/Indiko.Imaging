@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using Indiko.Imaging.Formats.Jpeg;
 using Indiko.Imaging.Formats.Png;
+using Indiko.Imaging.Formats.Tiff;
 using Indiko.Imaging.Icc;
 
 namespace Indiko.Imaging.Tests;
@@ -1097,6 +1098,32 @@ public sealed class IccTests
             var b = Pixels(managed);
             var worst = a.Zip(b).Max(p => Math.Abs(p.First * 0.8 - p.Second));
             Assert.True(worst <= 5, $"{color}: {worst}");
+        }
+    }
+
+    [Fact]
+    public void TiffCmykGoesThroughItsProfile()
+    {
+        using var source = Picture();
+        source.Metadata.Icc = CmykLut16().ToBytes();
+        foreach (var compression in new[] { TiffCompression.None, TiffCompression.Lzw })
+        {
+            using var tiff = new MemoryStream();
+            source.Save(tiff, new TiffEncoder { Photometric = TiffPhotometric.Separated, Compression = compression });
+            using var plain = Image.Load(tiff.ToArray());
+            using var managed = Image.Load(tiff.ToArray(), new LoadOptions { ColorProfiles = ColorProfileHandling.ConvertToSrgb });
+            using var page = TiffFile.Open(tiff.ToArray(), new LoadOptions { ColorProfiles = ColorProfileHandling.ConvertToSrgb });
+            using var single = page.LoadPage(0);
+            Assert.NotNull(plain.Metadata.Icc);
+            Assert.Null(managed.Metadata.Icc);
+            Assert.Null(single.Metadata.Icc);
+
+            // The profile's device is 0.8 times the simple complement the plain decode uses.
+            var a = Pixels(plain);
+            var b = Pixels(managed);
+            var worst = a.Zip(b).Max(p => Math.Abs(p.First * 0.8 - p.Second));
+            Assert.True(worst <= 5, $"{compression}: {worst}");
+            Assert.Equal(b, Pixels(single));
         }
     }
 

@@ -89,11 +89,14 @@ internal static class TiffDecoder
         var data = source.GetAllMemory();
         var configuration = options.Configuration;
         var buffers = new List<ImageFrame>();
+        var profiled = false;
         try
         {
             foreach (var (page, mask) in plan.Frames)
             {
-                var pixels = DecodePage(reader, page, data, options);
+                var cmyk = CmykProfile(page, options);
+                profiled |= cmyk is not null && buffers.Count == 0;
+                var pixels = DecodePage(reader, page, data, options, cmyk);
                 if (mask is not null)
                 {
                     pixels = ApplyMask(pixels, DecodePage(reader, mask, data, options), configuration);
@@ -113,8 +116,36 @@ internal static class TiffDecoder
         }
 
         var metadata = options.SkipMetadata ? new ImageMetadata() : ReadMetadata(plan.Frames[0].Page.Ifd, options);
+        if (profiled)
+        {
+            // The pixels went through the CMYK profile to sRGB; the profile no longer describes them.
+            metadata.Icc = null;
+        }
+
         Describe(metadata, plan.Frames[0].Page, reader);
         return new Image(configuration, buffers, metadata);
+    }
+
+    /// <summary>
+    /// For a CMYK page whose own ICC profile should convert it to sRGB on decode (see
+    /// <see cref="LoadOptions.ColorProfiles"/>), the transform; otherwise null and the plain
+    /// ink-to-light complement is used. JPEG-compressed pages are converted by the JPEG decoder.
+    /// </summary>
+    internal static Icc.IccTransform? CmykProfile(TiffPage page, LoadOptions options)
+    {
+        if (page.Photometric != TiffPhotometricValue.Separated || page.IsJpeg || options.ColorProfiles != ColorProfileHandling.ConvertToSrgb)
+        {
+            return null;
+        }
+
+        try
+        {
+            return Icc.IccDecodeHandling.CmykToSrgb(page.Ifd.GetBytes(TiffTag.Icc, options.MaxAncillaryBytes), options);
+        }
+        catch (InvalidImageContentException) when (options.Integrity != DecodeIntegrity.Strict)
+        {
+            return null;
+        }
     }
 
     /// <summary>A page's coding, as its frame's metadata.</summary>
@@ -253,7 +284,7 @@ internal static class TiffDecoder
     }
 
     /// <summary>Decode one page into new pixel memory.</summary>
-    public static PixelBuffer DecodePage(TiffReader reader, TiffPage page, ReadOnlyMemory<byte> data, LoadOptions options)
+    public static PixelBuffer DecodePage(TiffReader reader, TiffPage page, ReadOnlyMemory<byte> data, LoadOptions options, Icc.IccTransform? cmykProfile = null)
     {
         var configuration = options.Configuration;
         if (page.Compression == TiffCompressionValue.WebP)
@@ -272,7 +303,7 @@ internal static class TiffDecoder
         var pixels = PixelBuffer.Allocate(configuration.Allocator, page.Width, page.Height, page.Storage, clear: tolerant, configuration.PreferContiguousBuffers);
         try
         {
-            var job = new PageJob(reader, page, data, options, pixels);
+            var job = new PageJob(reader, page, data, options, pixels, cmykProfile);
             job.Run();
             return pixels;
         }
@@ -297,14 +328,14 @@ internal static class TiffDecoder
         private IMemoryOwner<byte>? _planarOwner; // interleaved samples of a planar page that needs converting
         private int _planarRowBytes;
 
-        public PageJob(TiffReader reader, TiffPage page, ReadOnlyMemory<byte> data, LoadOptions options, PixelBuffer pixels)
+        public PageJob(TiffReader reader, TiffPage page, ReadOnlyMemory<byte> data, LoadOptions options, PixelBuffer pixels, Icc.IccTransform? cmykProfile)
         {
             _reader = reader;
             _page = page;
             _data = data;
             _options = options;
             _pixels = pixels;
-            _samples = new TiffSamples(page, reader.BigEndian);
+            _samples = new TiffSamples(page, reader.BigEndian, cmykProfile);
             _tolerant = options.Integrity == DecodeIntegrity.TolerateImageData;
             _storageBpp = page.Storage.BytesPerPixel;
         }

@@ -16,7 +16,7 @@ internal sealed class TiffSamples
     private readonly byte[]? _scale8;
     private readonly TiffColor? _color;
 
-    public TiffSamples(TiffPage page, bool bigEndian)
+    public TiffSamples(TiffPage page, bool bigEndian, Icc.IccTransform? cmykProfile = null)
     {
         _page = page;
         // After the floating-point predictor the bytes are in the machine's order.
@@ -50,7 +50,7 @@ internal sealed class TiffSamples
         if (!Direct && page.Photometric is not (TiffPhotometricValue.WhiteIsZero or TiffPhotometricValue.BlackIsZero
             or TiffPhotometricValue.Rgb or TiffPhotometricValue.TransparencyMask))
         {
-            _color = new TiffColor(page);
+            _color = new TiffColor(page, cmykProfile);
         }
     }
 

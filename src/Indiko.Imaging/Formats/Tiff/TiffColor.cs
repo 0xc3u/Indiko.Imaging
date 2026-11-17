@@ -32,9 +32,13 @@ internal sealed class TiffColor
     private readonly float[] _labOffset = new float[3];
     private readonly bool _labSigned;
 
-    public TiffColor(TiffPage page)
+    // CMYK through the page's ICC profile, when converting to sRGB on decode.
+    private readonly Icc.IccTransform? _cmykProfile;
+
+    public TiffColor(TiffPage page, Icc.IccTransform? cmykProfile = null)
     {
         _page = page;
+        _cmykProfile = cmykProfile;
         _samples = page.Samples;
         _alpha = page.AlphaSample;
         _outChannels = page.Storage.Channels;
@@ -153,9 +157,44 @@ internal sealed class TiffColor
         }
     }
 
+    /// <summary>Ink amounts through the page's CMYK profile to sRGB; alpha is copied.</summary>
+    private void CmykThroughProfile(ReadOnlySpan<byte> samples, Span<byte> storage, int pixels, Icc.IccTransform profile)
+    {
+        if (_page.SampleType == ComponentType.U8)
+        {
+            profile.Transform(samples, _samples, storage, _outChannels, pixels);
+            if (_alpha >= 0)
+            {
+                for (var x = 0; x < pixels; x++)
+                {
+                    storage[x * _outChannels + 3] = samples[x * _samples + _alpha];
+                }
+            }
+
+            return;
+        }
+
+        var s16 = MemoryMarshal.Cast<byte, ushort>(samples);
+        var o16 = MemoryMarshal.Cast<byte, ushort>(storage);
+        profile.Transform(s16, _samples, o16, _outChannels, pixels);
+        if (_alpha >= 0)
+        {
+            for (var x = 0; x < pixels; x++)
+            {
+                o16[x * _outChannels + 3] = s16[x * _samples + _alpha];
+            }
+        }
+    }
+
     /// <summary>Ink to light, as the JPEG decoder does for plain (not inverted) CMYK: (1 − C)(1 − K).</summary>
     private void Cmyk(ReadOnlySpan<byte> samples, Span<byte> storage, int pixels)
     {
+        if (_cmykProfile is { } profile && _page.SampleType is ComponentType.U8 or ComponentType.U16)
+        {
+            CmykThroughProfile(samples, storage, pixels, profile);
+            return;
+        }
+
         switch (_page.SampleType)
         {
             case ComponentType.U8:

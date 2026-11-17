@@ -122,8 +122,13 @@ public sealed class TiffFile : IDisposable
     public Image LoadPage(int index)
     {
         var page = Page(index);
-        var pixels = TiffDecoder.DecodePage(_reader, page, _source.GetAllMemory(), _options);
+        var cmyk = TiffDecoder.CmykProfile(page, _options);
+        var pixels = TiffDecoder.DecodePage(_reader, page, _source.GetAllMemory(), _options, cmyk);
         var metadata = _options.SkipMetadata ? new ImageMetadata() : TiffDecoder.ReadMetadata(page.Ifd, _options);
+        if (cmyk is not null)
+        {
+            metadata.Icc = null;
+        }
         metadata.SourceFormat = ImageFormats.Tiff;
         TiffDecoder.Describe(metadata, page, _reader);
         return new Image(_options.Configuration, [new ImageFrame(pixels, TiffDecoder.Describe(page))], metadata);
