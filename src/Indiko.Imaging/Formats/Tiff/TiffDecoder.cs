@@ -357,7 +357,7 @@ internal static class TiffDecoder
                     throw new ImageFormatNotSupportedException("The planar TIFF page is too large to convert.");
                 }
 
-                _planarOwner = _options.Configuration.Allocator.Allocate((int)total, clear: _tolerant);
+                _planarOwner = _options.Configuration.Allocator.Rent((int)total, clear: _tolerant);
             }
 
             try

@@ -74,7 +74,7 @@ public sealed class PixelBuffer : IDisposable
             for (var i = 0; i < count; i++)
             {
                 var rows = Math.Min(rowsPerSegment, height - i * rowsPerSegment);
-                owners[i] = allocator.Allocate(rows * stride, clear);
+                owners[i] = allocator.Rent(rows * stride, clear);
                 segments[i] = owners[i].Memory[..(rows * stride)];
             }
         }
@@ -118,6 +118,15 @@ public sealed class PixelBuffer : IDisposable
         }
 
         return new PixelBuffer(width, height, format, stride, [memory], owners: null, rowsPerSegment: height);
+    }
+
+    /// <summary>Use memory from an owner without copying; disposing the buffer disposes the owner.</summary>
+    /// <exception cref="ArgumentException">The memory is too small for the given geometry.</exception>
+    public static PixelBuffer Wrap(IMemoryOwner<byte> owner, int width, int height, PixelFormat format, int stride = 0)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        var wrapped = Wrap(owner.Memory, width, height, format, stride);
+        return new PixelBuffer(width, height, format, wrapped.Stride, [owner.Memory], [owner], rowsPerSegment: height);
     }
 
     /// <summary>One row, exactly <see cref="RowBytes"/> long.</summary>

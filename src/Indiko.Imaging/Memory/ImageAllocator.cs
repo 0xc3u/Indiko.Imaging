@@ -22,7 +22,72 @@ public abstract class ImageAllocator
 
     /// <summary>The allocator used unless configured otherwise.</summary>
     public static ImageAllocator Default { get; } = new PooledAllocator();
+
+    private long _liveBlocks;
+    private long _liveBytes;
+    private ConcurrentDictionary<object, AllocationRecord>? _records;
+
+    /// <summary>
+    /// Record where each block was allocated, for leak diagnostics: <see cref="GetLiveAllocations"/>
+    /// then lists every block not yet released, with the stack that allocated it. Costs a stack
+    /// trace per allocation; meant for tests and debugging.
+    /// </summary>
+    public bool TrackAllocations
+    {
+        get => _records is not null;
+        set => _records = value ? (_records ?? new ConcurrentDictionary<object, AllocationRecord>(ReferenceEqualityComparer.Instance)) : null;
+    }
+
+    /// <summary>Blocks handed out for pixel data and not yet released.</summary>
+    public long LiveBlocks => Interlocked.Read(ref _liveBlocks);
+
+    /// <summary>Bytes in blocks handed out for pixel data and not yet released.</summary>
+    public long LiveBytes => Interlocked.Read(ref _liveBytes);
+
+    /// <summary>
+    /// The blocks not yet released that were allocated while <see cref="TrackAllocations"/> was on,
+    /// oldest first. An entry that survives the disposal of every image is a leak.
+    /// </summary>
+    public IReadOnlyList<AllocationRecord> GetLiveAllocations() =>
+        _records is { } records ? [.. records.Values.OrderBy(r => r.Time)] : [];
+
+    /// <summary>A block for pixel data, counted while it is live.</summary>
+    internal IMemoryOwner<byte> Rent(int bytes, bool clear)
+    {
+        var inner = Allocate(bytes, clear);
+        Interlocked.Increment(ref _liveBlocks);
+        Interlocked.Add(ref _liveBytes, bytes);
+        var counted = new Counted(this, inner, bytes);
+        _records?.TryAdd(counted, new AllocationRecord(bytes, DateTime.UtcNow, Environment.StackTrace));
+        return counted;
+    }
+
+    private sealed class Counted(ImageAllocator owner, IMemoryOwner<byte> inner, int bytes) : IMemoryOwner<byte>
+    {
+        private int _disposed;
+
+        public Memory<byte> Memory => inner.Memory;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            Interlocked.Decrement(ref owner._liveBlocks);
+            Interlocked.Add(ref owner._liveBytes, -bytes);
+            owner._records?.TryRemove(this, out _);
+            inner.Dispose();
+        }
+    }
 }
+
+/// <summary>A block of pixel memory that has not been released, as recorded for leak diagnostics.</summary>
+/// <param name="Bytes">The size requested.</param>
+/// <param name="Time">When it was allocated (UTC).</param>
+/// <param name="StackTrace">The stack that allocated it.</param>
+public sealed record AllocationRecord(long Bytes, DateTime Time, string StackTrace);
 
 /// <summary>
 /// Pools arrays in power-of-two size classes. Arrays from 64 KiB up live on the pinned object
