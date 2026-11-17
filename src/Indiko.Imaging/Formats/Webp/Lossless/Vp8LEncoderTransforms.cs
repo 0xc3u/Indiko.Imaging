@@ -327,10 +327,11 @@ internal static class Vp8LEncoderTransforms
 
     /// <summary>
     /// The residual image computed in decoding order, for when what the decoder reconstructs
-    /// differs from the input: near-lossless quantisation of residuals (green, red, blue; the
-    /// reconstruction kept close to the original in every
-    /// channel, measured after adding green back, never further than one quantisation step), and fully transparent pixels whose colour
-    /// is replaced by the prediction. <paramref name="px"/> becomes the reconstruction.
+    /// differs from the input: near-lossless rounding of the green, red and blue residuals to
+    /// multiples of 2^quantBits (the reconstruction never further than one such step from the
+    /// original in any channel, measured after adding green back; alpha stays exact), and fully
+    /// transparent pixels whose colour is replaced by the prediction. <paramref name="px"/>
+    /// becomes the reconstruction.
     /// </summary>
     public static uint[] PredictorResidualsInOrder(uint[] px, int width, int height, int bits, uint[] modes, bool subtractGreen, int quantBits, bool replaceTransparent)
     {

@@ -391,9 +391,16 @@ internal static class CrossCheck
                     }
                 }
 
-                var established = EstablishedSize(px, width, height, options);
+                // The established encoder, as built here, ignores near-lossless: no size to compare.
+                var comparison = "                                     ";
+                if (lossless)
+                {
+                    var established = EstablishedSize(px, width, height, options);
+                    comparison = $"({(100.0 * file.Length / established) - 100,6:+0.0;-0.0} % against {established,12:N0} B)";
+                }
+
                 failures += ok ? 0 : 1;
-                Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {name,-22} vp8l {label,-13} {file.Length,12:N0} B ({(100.0 * file.Length / established) - 100,6:+0.0;-0.0} % against {established,12:N0} B)  {ms,7:0} ms  max deviation {maxDeviation}");
+                Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {name,-22} vp8l {label,-13} {file.Length,12:N0} B {comparison}  {ms,7:0} ms  max deviation {maxDeviation}");
             }
         }
 
@@ -439,11 +446,6 @@ internal static class CrossCheck
         using var image = new MagickImage(rgba, new PixelReadSettings((uint)width, (uint)height, StorageType.Char, PixelMapping.RGBA));
         image.Settings.SetDefine(MagickFormat.WebP, "lossless", "true");
         image.Settings.SetDefine(MagickFormat.WebP, "method", options.Method.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        if (options.NearLossless < 100)
-        {
-            image.Settings.SetDefine(MagickFormat.WebP, "near-lossless", options.NearLossless.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-
         if (options.Exact)
         {
             image.Settings.SetDefine(MagickFormat.WebP, "exact", "true");

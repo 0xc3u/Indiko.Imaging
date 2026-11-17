@@ -109,6 +109,7 @@ internal static class Vp8LDecoder
     private sealed class ImageDecoder(ImagingConfiguration configuration)
     {
         private readonly Vp8LHuffman.Store _store = new();
+        private readonly Vp8LHuffman.Store _scratch = new();
         private readonly byte[] _lengths = new byte[LiteralCount + LengthPrefixCount + (1 << MaxCacheBits)];
         private readonly List<Transform> _transforms = [];
         private uint[]? _savedRow;
@@ -357,9 +358,10 @@ internal static class Vp8LDecoder
                 codeLengthLengths[order[i]] = (byte)reader.ReadBits(3);
             }
 
-            // The code-length code is built at the end of the store and dropped afterwards.
-            var mark = _store.Used;
-            var table = Vp8LHuffman.Build(_store, codeLengthLengths, Vp8LHuffman.RootBits, out _);
+            // The code-length code lives in its own scratch store, reused for every code.
+            _scratch.Used = 0;
+            _scratch.Singles.Clear();
+            var table = Vp8LHuffman.Build(_scratch, codeLengthLengths, Vp8LHuffman.RootBits, out _);
             if (table < 0)
             {
                 throw new InvalidImageContentException("A VP8L code-length code is not a valid code.");
@@ -383,7 +385,7 @@ internal static class Vp8LDecoder
 
             var previous = 8;
             var symbol = 0;
-            ref var codes = ref _store.Table[table];
+            ref var codes = ref _scratch.Table[table];
             while (symbol < alphabetSize)
             {
                 if (maxSymbol-- == 0)
@@ -419,8 +421,6 @@ internal static class Vp8LDecoder
                 lengths.Slice(symbol, repeat).Fill(code == 16 ? (byte)previous : (byte)0);
                 symbol += repeat;
             }
-
-            _store.Used = mark;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

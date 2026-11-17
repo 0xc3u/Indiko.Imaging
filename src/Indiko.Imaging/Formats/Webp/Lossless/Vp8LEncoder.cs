@@ -87,7 +87,7 @@ internal static class Vp8LEncoder
 
         var image = px;
         var imageWidth = width;
-        var palette = TransformsPalette(px);
+        var palette = Vp8LEncoderTransforms.FindPalette(px);
         var histoBits = HistoBits(method, palette is not null, width, height);
         if (palette is not null)
         {
@@ -152,9 +152,6 @@ internal static class Vp8LEncoder
         EncodeImage(writer, image, imageWidth, height, main: true, settings with { Lz = settings.Lz with { Window = Math.Min(settings.Lz.Window, WindowFor(quality, imageWidth)) } }, settings.MetaCodes ? histoBits : 0, threads);
         return writer.ToArray();
     }
-
-
-    private static uint[]? TransformsPalette(uint[] px) => Vp8LEncoderTransforms.FindPalette(px);
 
     /// <summary>
     /// The tile size of the entropy image: smaller for higher methods, but never so small that the

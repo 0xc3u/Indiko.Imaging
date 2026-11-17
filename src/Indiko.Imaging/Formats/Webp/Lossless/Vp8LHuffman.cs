@@ -17,6 +17,12 @@ internal static class Vp8LHuffman
         public uint[] Table = new uint[4096];
         public int Used;
 
+        /// <summary>
+        /// Tables of single-symbol codes, shared: a stream may declare thousands of groups, and
+        /// most of their codes are single symbols.
+        /// </summary>
+        public readonly Dictionary<int, int> Singles = [];
+
         public void Ensure(int extra)
         {
             if (Used + extra > Table.Length)
@@ -62,10 +68,16 @@ internal static class Vp8LHuffman
         var start = store.Used;
         if (symbols == 1)
         {
+            singleSymbol = last;
+            if (store.Singles.TryGetValue(last, out var shared))
+            {
+                return shared;
+            }
+
             store.Ensure(rootSize);
             store.Table.AsSpan(start, rootSize).Fill((uint)last << 16);
             store.Used += rootSize;
-            singleSymbol = last;
+            store.Singles[last] = start;
             return start;
         }
 

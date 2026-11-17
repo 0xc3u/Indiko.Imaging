@@ -13,7 +13,7 @@ internal readonly record struct Vp8LLzParams(int Window, int Chain, int NiceLeng
 /// The tokens of one horizontal stripe of an image: literals, colour-cache hits and backward
 /// references. Stripes are parsed independently and written one after another.
 /// </summary>
-internal sealed class Vp8LTokens(int start, int end)
+internal sealed class Vp8LTokens(int start, int end, int capacity)
 {
     public const uint KindMask = 0xC0000000u;
     public const uint CacheKind = 0x40000000u;
@@ -21,8 +21,13 @@ internal sealed class Vp8LTokens(int start, int end)
 
     public readonly int Start = start;
     public readonly int End = end;
-    public uint[] Items = new uint[Math.Max(16, (end - start) / 2)];
+    public uint[] Items = new uint[Math.Max(16, capacity)];
     public int Count;
+
+    public Vp8LTokens(int start, int end)
+        : this(start, end, (end - start) / 2)
+    {
+    }
     public int[] Codes = new int[16];
     public int CodeCount;
 
@@ -66,13 +71,7 @@ internal sealed class Vp8LTokens(int start, int end)
     }
 
     /// <summary>A stripe of literals only.</summary>
-    public static Vp8LTokens Literals(int start, int end)
-    {
-        var t = new Vp8LTokens(start, start);
-        t.Items = new uint[end - start];
-        t.Count = end - start;
-        return new Vp8LTokens(start, end) { Items = t.Items, Count = t.Count };
-    }
+    public static Vp8LTokens Literals(int start, int end) => new(start, end, end - start) { Count = end - start };
 
     public void Reset()
     {

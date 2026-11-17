@@ -39,21 +39,6 @@ internal sealed class Vp8LPrefixCode
         AssignCodes(Lengths, Codes);
     }
 
-    /// <summary>Number of symbols with a non-zero length.</summary>
-    public int UsedSymbols
-    {
-        get
-        {
-            var used = 0;
-            foreach (var l in Lengths)
-            {
-                used += l != 0 ? 1 : 0;
-            }
-
-            return used;
-        }
-    }
-
     /// <summary>
     /// Optimal code lengths no longer than <paramref name="maxLength"/> (package-merge). A single
     /// used symbol gets length 1; no used symbol leaves all lengths zero.
