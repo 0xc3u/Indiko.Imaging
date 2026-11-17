@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.Intrinsics;
 using Indiko.Imaging.Metadata;
 
 namespace Indiko.Imaging.Formats.Jpeg;
@@ -379,6 +380,26 @@ internal sealed class JpegMetadataReader(LoadOptions options)
     /// The quality whose Annex K scaling (as <see cref="JpegEncoder"/> applies it) comes closest to
     /// the luma table, and the chroma table when there is one; null when even the closest is far off.
     /// </summary>
+    /// <summary>
+    /// Annex K's luma and chroma tables as <see cref="JpegEncoder"/> scales them for each quality
+    /// from 1 to 100: 128 entries per quality, luma first, in natural order.
+    /// </summary>
+    private static readonly Lazy<ushort[]> AnnexKTables = new(() =>
+    {
+        var tables = new ushort[100 * 128];
+        for (var q = 1; q <= 100; q++)
+        {
+            var scale = q < 50 ? 5000 / q : 200 - q * 2;
+            for (var i = 0; i < 64; i++)
+            {
+                tables[(q - 1) * 128 + i] = (ushort)Math.Clamp((JpegEncoder.LumaBase[i] * scale + 50) / 100, 1, 255);
+                tables[(q - 1) * 128 + 64 + i] = (ushort)Math.Clamp((JpegEncoder.ChromaBase[i] * scale + 50) / 100, 1, 255);
+            }
+        }
+
+        return tables;
+    });
+
     internal static int? EstimateQuality(ushort[]? luma, ushort[]? chroma)
     {
         if (luma is null)
@@ -399,20 +420,24 @@ internal sealed class JpegMetadataReader(LoadOptions options)
         var scale = sum * 100.0 / baseSum;
         var guess = scale <= 100 ? (int)Math.Round((200 - scale) / 2) : (int)Math.Round(5000 / scale);
         var best = 0;
-        var bestError = double.MaxValue;
+        var bestError = long.MaxValue;
         for (var q = guess <= 30 ? 1 : guess - 3; q <= Math.Min(100, guess + 3); q++) // clamping to 255 hides low qualities: search all of them
         {
-            var tableScale = q < 50 ? 5000 / q : 200 - q * 2;
-            var error = Error(luma, JpegEncoder.LumaBase, tableScale);
+            var scaled = AnnexKTables.Value.AsSpan((q - 1) * 128, 128);
+            var error = Error(luma, scaled[..64]);
             if (chroma is not null)
             {
-                error += Error(chroma, JpegEncoder.ChromaBase, tableScale);
+                error += Error(chroma, scaled[64..]);
             }
 
             if (error < bestError)
             {
                 bestError = error;
                 best = q;
+                if (error == 0)
+                {
+                    break; // nothing later can beat an exact match, and ties go to the lower quality
+                }
             }
         }
 
@@ -420,16 +445,30 @@ internal sealed class JpegMetadataReader(LoadOptions options)
         // deviation of more than a quarter of the table values means "not scaled Annex K".
         return bestError <= total / 4.0 ? best : null;
 
-        // The distance to the base table as the encoder scales it (JpegEncoder.ScaledTable), without building it.
-        static long Error(ushort[] actual, byte[] baseTable, int scale)
+        // The summed distance of two 64-entry tables.
+        static long Error(ReadOnlySpan<ushort> actual, ReadOnlySpan<ushort> expected)
         {
-            long sum = 0;
-            for (var i = 0; i < 64; i++)
+            if (Vector128.IsHardwareAccelerated)
             {
-                sum += Math.Abs(actual[i] - Math.Clamp((baseTable[i] * scale + 50) / 100, 1, 255));
+                var sum = Vector128<uint>.Zero;
+                for (var i = 0; i < 64; i += Vector128<ushort>.Count)
+                {
+                    var a = Vector128.Create(actual.Slice(i, Vector128<ushort>.Count));
+                    var e = Vector128.Create(expected.Slice(i, Vector128<ushort>.Count));
+                    var (low, high) = Vector128.Widen(Vector128.Max(a, e) - Vector128.Min(a, e));
+                    sum += low + high;
+                }
+
+                return Vector128.Sum(sum);
             }
 
-            return sum;
+            long total = 0;
+            for (var i = 0; i < 64; i++)
+            {
+                total += Math.Abs(actual[i] - expected[i]);
+            }
+
+            return total;
         }
     }
 }

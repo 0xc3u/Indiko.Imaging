@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (speed gate for M3–M5)
+- `DrawImage` into a new image copies and blends in one pass, streaming the untouched rows past
+  the cache.
+- JPEG quality estimation compares against precomputed Annex K tables with SIMD (identify 3× faster).
+- Interlaced and blended PNG inflate ahead on a worker thread while rows are reconstructed;
+  Adam7 passes scatter without per-pixel slicing.
+- Progressive arithmetic-coded JPEG decodes independent scans in parallel; the QM decoder looks
+  up its state transitions by whole statistics bin.
+
 ### Added (M5: parity)
 - **WebP:** container (simple and extended, ICCP/EXIF/XMP chunks), VP8 lossy decoder, alpha
   with all filters, animation composed with blend and dispose, selectable background handling

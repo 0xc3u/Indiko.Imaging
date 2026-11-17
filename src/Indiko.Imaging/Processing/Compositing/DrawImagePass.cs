@@ -70,18 +70,31 @@ internal sealed class DrawImagePass(DrawImageStep step) : Pass
         var oh = overlay.Height;
         var span = x1 - x0;
 
-        if (!mayModify)
-        {
-            Copy(context, source, destination);
-        }
-
-        context.ForBands(y1 - y0, (long)span * 16, (from, to) =>
+        // A new destination is filled in the same pass as the blend, band by band. Rows the overlay
+        // does not touch go out with streaming stores when the frame is too large to stay in cache;
+        // rows it does are copied normally, so they are in cache for the blend.
+        var copy = !mayModify;
+        var stream = copy && PixelCopy.ShouldStream(destination);
+        var first = copy ? 0 : y0;
+        var last = copy ? source.Height : y1;
+        context.ForBands(last - first, Math.Max(copy ? source.RowBytes : 0, (long)span * 16), (from, to) =>
         {
             byte[]? overlayBytes = null;
             float[]? overlayFloats = null;
             float[]? backdropFloats = null;
-            for (var y = y0 + from; y < y0 + to; y++)
+            for (var y = first + from; y < first + to; y++)
             {
+                var outside = y < y0 || y >= y1;
+                if (copy)
+                {
+                    PixelCopy.Copy(source.GetRow(y), destination.GetRow(y), stream && outside);
+                }
+
+                if (outside)
+                {
+                    continue;
+                }
+
                 var oy = Mod(y - origin.Y, oh);
                 if (integer)
                 {
@@ -122,29 +135,11 @@ internal sealed class DrawImagePass(DrawImageStep step) : Pass
                     FloatRows.Write(destination, y, x0, span, backdropFloats, premultiplied: false);
                 }
             }
+
+            PixelCopy.StreamFence();
         });
 
         return destination;
-    }
-
-    /// <summary>
-    /// Copy every row. The copy is bound by memory bandwidth, which a few threads saturate; more
-    /// bands than that only add scheduling, so this uses at most 16.
-    /// </summary>
-    private static void Copy(PassContext context, PixelBuffer source, PixelBuffer destination)
-    {
-        var height = source.Height;
-        var threads = context.Configuration.MaxDegreeOfParallelism;
-        var bands = (long)source.RowBytes * height < 1024 * 1024 || threads <= 1 ? 1 : Math.Min(Math.Min(threads, 16), height);
-        var rows = (height + bands - 1) / bands;
-        Parallel.For(0, bands, new ParallelOptions { MaxDegreeOfParallelism = threads }, band =>
-        {
-            var end = Math.Min(height, (band + 1) * rows);
-            for (var y = band * rows; y < end; y++)
-            {
-                source.GetRow(y).CopyTo(destination.GetRow(y));
-            }
-        });
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

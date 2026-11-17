@@ -16,8 +16,8 @@ Fully managed, cross-platform image decoding, encoding and processing for .NET.
 
 > **Status: M5 — parity.** Every format of version 1 decodes and encodes, every processing
 > operation exists, colour management (ICC v2/v4, colour spaces, CICP) and the metadata models
-> (EXIF, IPTC, XMP, per-format and format-neutral metadata) are complete. Open before the 1.0
-> release: the same-session speed gate over the whole catalog, and 12-bit JPEG. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes when and
+> (EXIF, IPTC, XMP, per-format and format-neutral metadata) are complete. The same-session speed
+> gate passes over the whole catalog. Open before the 1.0 release: 12-bit JPEG. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes when and
 > [docs/SPEC.md](docs/SPEC.md) for the complete scope.
 
 ## Planned scope (version 1)

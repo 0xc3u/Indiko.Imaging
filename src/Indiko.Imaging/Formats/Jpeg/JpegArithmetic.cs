@@ -47,6 +47,35 @@ internal ref struct JpegArithmeticReader
         (0x5A1D, 113, 113, 0),
     ];
 
+    /// <summary>
+    /// <see cref="States"/> by whole statistics bin (MPS sense included): Qe, and the bin after an
+    /// MPS and after an LPS, with the sense already switched where Table D.3 says so. Bins that no
+    /// transition produces behave as state 113.
+    /// </summary>
+    /// <remarks>Declared after <see cref="States"/>, so initialised after it.</remarks>
+    private static readonly int[] QeByBin = BuildTransitions().Qe;
+
+    private static readonly byte[] AfterMps = BuildTransitions().AfterMps;
+
+    private static readonly byte[] AfterLps = BuildTransitions().AfterLps;
+
+    private static (int[] Qe, byte[] AfterMps, byte[] AfterLps) BuildTransitions()
+    {
+        var qeByBin = new int[256];
+        var afterMps = new byte[256];
+        var afterLps = new byte[256];
+        for (var bin = 0; bin < 256; bin++)
+        {
+            var sense = bin & 0x80;
+            var (qe, nextLps, nextMps, switchMps) = States[Math.Min(bin & 0x7F, States.Length - 1)];
+            qeByBin[bin] = qe;
+            afterMps[bin] = (byte)(sense | nextMps);
+            afterLps[bin] = (byte)((sense ^ (switchMps << 7)) | nextLps);
+        }
+
+        return (qeByBin, afterMps, afterLps);
+    }
+
     private readonly ReadOnlySpan<byte> _data;
     private int _position;
     private uint _c;
@@ -89,8 +118,8 @@ internal ref struct JpegArithmeticReader
         }
 
         var state = bin;
-        var (qe, nextLps, nextMps, switchMps) = States[state & 0x7F];
-        var temp = _a - (uint)qe;
+        var qe = (uint)QeByBin[state];
+        var temp = _a - qe;
         _a = temp;
         temp <<= _ct;
         var mps = state >> 7;
@@ -100,13 +129,13 @@ internal ref struct JpegArithmeticReader
             _c -= temp;
             if (_a < qe)
             {
-                _a = (uint)qe;
-                bin = (byte)((state & 0x80) | nextMps);
+                _a = qe;
+                bin = AfterMps[state];
                 return mps;
             }
 
-            _a = (uint)qe;
-            bin = (byte)(((state & 0x80) ^ (switchMps << 7)) | nextLps);
+            _a = qe;
+            bin = AfterLps[state];
             return mps ^ 1;
         }
 
@@ -115,11 +144,11 @@ internal ref struct JpegArithmeticReader
             // Renormalisation after an MPS, with the conditional exchange (D.2.5).
             if (_a < qe)
             {
-                bin = (byte)(((state & 0x80) ^ (switchMps << 7)) | nextLps);
+                bin = AfterLps[state];
                 return mps ^ 1;
             }
 
-            bin = (byte)((state & 0x80) | nextMps);
+            bin = AfterMps[state];
         }
 
         return mps;

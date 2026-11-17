@@ -21,11 +21,11 @@ After version 1, as separate packages: `Indiko.Imaging.Avif` (AV1 decode and enc
 - **12-bit JPEG.** Still open after M5. The corpus encoder writes only 8-bit JPEG, and a decoder
   path without an independent reference file breaks the verification rule. It needs a
   permissively licensed 12-bit conformance file first.
-- **Speed gate for M3, M4 and M5.** These milestones were closed without a same-session gate run,
-  at the owner's decision; every catalog scenario is supported (`list` shows none pending).
-  Before version 1 is released, measure baseline and library back to back and run
-  `gate --require-complete`. Candidates to look at first are `process/draw-image-*`,
-  `process/crop`, `encode/tga` and `encode/bmp`, which are bound by memory copies.
+- **Speed gate for M3, M4 and M5** ✔ (2026-11-17). Baseline and library measured in one
+  session, `gate --require-complete` passes: all 95 shared scenarios faster, none at par or
+  slower. The scenarios touched by the fixes for the gate (PNG and JPEG decode, identify,
+  draw-image) were measured again after the fixes, on the same machine and day. Re-run the gate
+  back to back before the 1.0 release.
 - **Not in version 1, refused clearly:** OpenEXR tiled, deep and multi-part files and the PIZ and
   DWA compressions; writing BigTIFF; the CCITT uncompressed extension mode.
 

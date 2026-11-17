@@ -305,6 +305,13 @@ internal sealed class PngDecoder
             return;
         }
 
+        // Interlaced and blended images reconstruct row by row in pass order; inflating ahead on
+        // another thread still hides most of the reconstruction behind it.
+        using var ahead = (long)maxRow * height > 1 << 20 && _options.Configuration.MaxDegreeOfParallelism > 1
+            ? new ReadAheadStream(inflater)
+            : null;
+        Stream input = ahead ?? (Stream)inflater;
+
         var rentA = ArrayPool<byte>.Shared.Rent(maxRow + 1 + PngFilters.Pad);
         var rentB = ArrayPool<byte>.Shared.Rent(maxRow + 1 + PngFilters.Pad);
         var converted = ArrayPool<byte>.Shared.Rent(width * outBpp + PngFilters.Pad);
@@ -328,7 +335,7 @@ internal sealed class PngDecoder
                 for (var r = 0; r < passHeight; r++)
                 {
                     var y = top + py + r * dy;
-                    if (!ReadRow(inflater, row[..(rowBytes + 1)]))
+                    if (!ReadRow(input, row[..(rowBytes + 1)]))
                     {
                         if (_options.Integrity != DecodeIntegrity.TolerateImageData)
                         {
@@ -350,18 +357,16 @@ internal sealed class PngDecoder
                     {
                         var expanded = converted.AsSpan(0, passWidth * outBpp);
                         ExpandRow(row.Slice(1, rowBytes), expanded, passWidth);
-                        for (var i = 0; i < passWidth; i++)
+                        if (blend)
                         {
-                            var destination = line.Slice((left + px + i * dx) * outBpp, outBpp);
-                            var pixel = expanded.Slice(i * outBpp, outBpp);
-                            if (blend)
+                            for (var i = 0; i < passWidth; i++)
                             {
-                                BlendOver(pixel, destination, storage);
+                                BlendOver(expanded.Slice(i * outBpp, outBpp), line.Slice((left + px + i * dx) * outBpp, outBpp), storage);
                             }
-                            else
-                            {
-                                pixel.CopyTo(destination);
-                            }
+                        }
+                        else
+                        {
+                            Scatter(expanded, line[((left + px) * outBpp)..], passWidth, dx, outBpp);
                         }
                     }
 
@@ -376,6 +381,45 @@ internal sealed class PngDecoder
             ArrayPool<byte>.Shared.Return(rentA);
             ArrayPool<byte>.Shared.Return(rentB);
             ArrayPool<byte>.Shared.Return(converted);
+        }
+    }
+
+    /// <summary>Pixel <c>i</c> of <paramref name="pixels"/> to pixel <c>i·step</c> of <paramref name="line"/>.</summary>
+    private static void Scatter(ReadOnlySpan<byte> pixels, Span<byte> line, int count, int step, int bpp)
+    {
+        switch (bpp)
+        {
+            case 3:
+                for (int i = 0, s = 0, d = 0; i < count; i++, s += 3, d += step * 3)
+                {
+                    line[d + 2] = pixels[s + 2];
+                    line[d] = pixels[s];
+                    line[d + 1] = pixels[s + 1];
+                }
+
+                break;
+            case 4:
+                Scatter(MemoryMarshal.Cast<byte, uint>(pixels), MemoryMarshal.Cast<byte, uint>(line), count, step);
+                break;
+            case 8:
+                Scatter(MemoryMarshal.Cast<byte, ulong>(pixels), MemoryMarshal.Cast<byte, ulong>(line), count, step);
+                break;
+            default:
+                for (var i = 0; i < count; i++)
+                {
+                    pixels.Slice(i * bpp, bpp).CopyTo(line[(i * step * bpp)..]);
+                }
+
+                break;
+        }
+    }
+
+    private static void Scatter<T>(ReadOnlySpan<T> pixels, Span<T> line, int count, int step)
+        where T : unmanaged
+    {
+        for (int i = 0, d = 0; i < count; i++, d += step)
+        {
+            line[d] = pixels[i];
         }
     }
 
