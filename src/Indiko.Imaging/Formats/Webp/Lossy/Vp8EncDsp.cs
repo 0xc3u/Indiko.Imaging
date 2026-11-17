@@ -182,6 +182,12 @@ internal static unsafe class Vp8EncDsp
         var t2 = Sse2.Subtract(b1, c1);
         var t3 = Sse2.Subtract(a1, d1);
 
+        // The reference keeps the intermediate in 16 bits, as the scalar form does.
+        t0 = Truncate16(t0);
+        t1 = Truncate16(t1);
+        t2 = Truncate16(t2);
+        t3 = Truncate16(t3);
+
         // Horizontal pass on the transposed rows.
         Transpose(ref t0, ref t1, ref t2, ref t3);
         a1 = Sse2.Add(t0, t2);
@@ -203,6 +209,9 @@ internal static unsafe class Vp8EncDsp
         *(uint*)(dst + 2 * dstStride) = bytes.GetElement(2);
         *(uint*)(dst + 3 * dstStride) = bytes.GetElement(3);
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<int> Truncate16(Vector128<int> v) => Sse2.ShiftRightArithmetic(Sse2.ShiftLeftLogical(v, 16), 16);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<int> Load4(byte* p) => Sse41.ConvertToVector128Int32(Vector128.CreateScalar(*(uint*)p).AsByte());
@@ -279,10 +288,11 @@ internal static unsafe class Vp8EncDsp
             var b1 = ip4 + ip8;
             var c1 = ip4 - ip8;
             var d1 = ip0 - ip12;
-            tmp[i] = a1 + b1;
-            tmp[4 + i] = c1 + d1;
-            tmp[8 + i] = a1 - b1;
-            tmp[12 + i] = d1 - c1;
+            // The reference keeps the intermediate in 16 bits.
+            tmp[i] = (short)(a1 + b1);
+            tmp[4 + i] = (short)(c1 + d1);
+            tmp[8 + i] = (short)(a1 - b1);
+            tmp[12 + i] = (short)(d1 - c1);
         }
 
         for (var i = 0; i < 4; i++)

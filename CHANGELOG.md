@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Resizing and drawing in linear light, and compositing in general, no longer clip floating-point
+  values to 0..1: HDR images keep their highlights. Integer storage still clamps when written.
+- EXIF read from a BigTIFF keeps fields stored as LONG8, SLONG8 or IFD8: they are narrowed to
+  32 bits when they fit instead of being dropped as damage.
+- The VP8 encoder's vector inverse transform and its inverse Walsh–Hadamard transform keep the
+  16-bit intermediate of the reference decoder, so reconstruction matches a decoder for every
+  coefficient, not only for the ones the encoder produces today.
+
 ### Changed (speed gate for M3–M5)
 - `DrawImage` into a new image copies and blends in one pass, streaming the untouched rows past
   the cache.

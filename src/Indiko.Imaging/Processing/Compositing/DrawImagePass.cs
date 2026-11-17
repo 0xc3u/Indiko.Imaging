@@ -61,8 +61,8 @@ internal sealed class DrawImagePass(DrawImageStep step) : Pass
 
         var destination = mayModify ? source : context.Allocate(source.Width, source.Height, source.Format);
         var integer = !step.Linear && IntegerPath(source.Format, overlay.Format, step.BlendMode, step.Composition);
-        var overlayLight = new LightTransfer(overlay.Format, step.Linear);
-        var destinationLight = new LightTransfer(source.Format, step.Linear);
+        var overlayLight = new LightTransfer(step.Linear);
+        var destinationLight = new LightTransfer(step.Linear);
         var overlayBytes8 = overlay.Format.Component == ComponentType.U8 && !overlay.Format.Premultiplied;
         var destinationBytes8 = source.Format.Component == ComponentType.U8 && !source.Format.Premultiplied;
         var opacity = step.Opacity;

@@ -256,6 +256,18 @@ internal sealed class TiffIfdBuilder(bool bigEndian)
             }
 
             budget -= value.Length;
+            if (e.Type is TiffType.Long8 or TiffType.SLong8 or TiffType.Ifd8)
+            {
+                // The copy is a classic directory (an EXIF block), which has no 64-bit types:
+                // narrow the values when they fit and leave the field out when they do not.
+                if (Narrow(e.Type, value, source.Reader.BigEndian, bigEndian) is { } narrowed)
+                {
+                    builder.Add(e.Tag, narrowed.Type, e.Count, narrowed.Bytes);
+                }
+
+                continue;
+            }
+
             if (bigEndian != source.Reader.BigEndian)
             {
                 Swap(e.Type, value);
@@ -265,6 +277,54 @@ internal sealed class TiffIfdBuilder(bool bigEndian)
         }
 
         return builder;
+    }
+
+    /// <summary>
+    /// 64-bit integers as LONG (or SLONG when signed) in <paramref name="toBigEndian"/> order, or
+    /// null when a value does not fit in 32 bits.
+    /// </summary>
+    internal static (ushort Type, byte[] Bytes)? Narrow(ushort type, ReadOnlySpan<byte> value, bool fromBigEndian, bool toBigEndian)
+    {
+        var signed = type == TiffType.SLong8;
+        var count = value.Length / 8;
+        var result = new byte[count * 4];
+        for (var i = 0; i < count; i++)
+        {
+            var raw = value.Slice(i * 8, 8);
+            var v = fromBigEndian ? BinaryPrimitives.ReadUInt64BigEndian(raw) : BinaryPrimitives.ReadUInt64LittleEndian(raw);
+            uint narrow;
+            if (signed)
+            {
+                var s = (long)v;
+                if (s is < int.MinValue or > int.MaxValue)
+                {
+                    return null;
+                }
+
+                narrow = (uint)(int)s;
+            }
+            else
+            {
+                if (v > uint.MaxValue)
+                {
+                    return null;
+                }
+
+                narrow = (uint)v;
+            }
+
+            var slot = result.AsSpan(i * 4, 4);
+            if (toBigEndian)
+            {
+                BinaryPrimitives.WriteUInt32BigEndian(slot, narrow);
+            }
+            else
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(slot, narrow);
+            }
+        }
+
+        return (signed ? TiffType.SLong : TiffType.Long, result);
     }
 
     /// <summary>Reverse the byte order of every value of a field.</summary>

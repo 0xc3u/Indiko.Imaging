@@ -166,10 +166,12 @@ internal static class Blending
             return;
         }
 
+        // No clamp: floating-point images keep values above 1, and integer storage clamps when
+        // the row is written.
         var inverse = 1 / ao;
-        backdrop[0] = Math.Min(r * inverse, 1);
-        backdrop[1] = Math.Min(g * inverse, 1);
-        backdrop[2] = Math.Min(b * inverse, 1);
+        backdrop[0] = r * inverse;
+        backdrop[1] = g * inverse;
+        backdrop[2] = b * inverse;
         backdrop[3] = ao;
     }
 

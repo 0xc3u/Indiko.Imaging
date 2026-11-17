@@ -119,7 +119,7 @@ internal sealed class ResizePass(ResizeOptions options) : Pass
         var content = layout.Content;
         var horizontal = Kernel.Build(options.Filter, layout.SourceX, layout.SourceWidth, source.Width, content.Width);
         var vertical = Kernel.Build(options.Filter, layout.SourceY, layout.SourceHeight, source.Height, content.Height);
-        var light = new LightTransfer(format, options.Linear);
+        var light = new LightTransfer(options.Linear);
         var premultiply = options.PremultiplyAlpha && format.HasAlpha;
         var codec = PixelConverter.CodecFor(format);
         var rgba8 = format == PixelFormat.Rgba8 || format == PixelFormat.Rgba8Premultiplied;
@@ -492,7 +492,8 @@ internal readonly record struct ResizeLayout(
 
 /// <summary>
 /// Moves colour channels between their encoding and the working space of a resample: unchanged,
-/// or to linear light by the sRGB transfer function.
+/// or to linear light by the sRGB transfer function. Values outside 0..1, as floating-point
+/// images carry them, go through the function itself rather than being clipped to its range.
 /// </summary>
 internal sealed class LightTransfer
 {
@@ -504,11 +505,7 @@ internal sealed class LightTransfer
 
     private readonly bool _linear;
 
-    public LightTransfer(PixelFormat format, bool linear)
-    {
-        _ = format;
-        _linear = linear;
-    }
+    public LightTransfer(bool linear) => _linear = linear;
 
     /// <summary>Encoded to working values. <paramref name="fromBytes"/> says the floats are exact multiples of 1/255.</summary>
     public void ToWorking(Span<float> rgba, bool fromBytes)
@@ -559,7 +556,12 @@ internal sealed class LightTransfer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static float Lookup(float[] table, float v)
     {
-        var x = (v < 0 ? 0 : v > 1 ? 1 : v) * OutputTableSize;
+        if (!(v >= 0 && v <= 1))
+        {
+            return float.IsNaN(v) ? v : (float)LinearToSrgb(v);
+        }
+
+        var x = v * OutputTableSize;
         var i = (int)x;
         if (i >= OutputTableSize)
         {
@@ -574,4 +576,6 @@ internal sealed class LightTransfer
 
     public static double LinearToSrgb(double v) =>
         v <= 0.0031308 ? v * 12.92 : 1.055 * Math.Pow(v, 1 / 2.4) - 0.055;
+
+    // Below zero both directions continue the linear segment, so the pair stays an exact inverse.
 }
