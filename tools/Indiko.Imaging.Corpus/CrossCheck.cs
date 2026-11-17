@@ -3,6 +3,7 @@ using Indiko.Imaging.Benchmarks;
 using Indiko.Imaging.Formats;
 using Indiko.Imaging.Formats.Jpeg;
 using Indiko.Imaging.Formats.Png;
+using Indiko.Imaging.Formats.Tiff;
 
 namespace Indiko.Imaging.Corpus;
 
@@ -32,12 +33,37 @@ internal static class CrossCheck
                 ("jpeg cmyk", new JpegEncoder { Quality = 95, ColorType = JpegColorType.Cmyk }, false),
                 ("jpeg ycck", new JpegEncoder { Quality = 95, ColorType = JpegColorType.Ycck }, false),
                 ("jpeg grey", new JpegEncoder { Quality = 90, ColorType = JpegColorType.Luminance }, false),
+                ("tiff none", new TiffEncoder { Compression = TiffCompression.None }, true),
+                ("tiff lzw pred", new TiffEncoder { Compression = TiffCompression.Lzw, Predictor = TiffPredictor.Horizontal }, true),
+                ("tiff deflate pred", new TiffEncoder { Compression = TiffCompression.Deflate, Predictor = TiffPredictor.Horizontal }, true),
+                ("tiff packbits", new TiffEncoder { Compression = TiffCompression.PackBits }, true),
+                ("tiff jpeg", new TiffEncoder { Compression = TiffCompression.Jpeg, JpegQuality = 90 }, false),
+                ("tiff palette 8", new TiffEncoder { Photometric = TiffPhotometric.Palette, BitsPerPixel = 8 }, true),
+                ("tiff grey 8", new TiffEncoder { Photometric = TiffPhotometric.BlackIsZero, BitsPerPixel = 8 }, true),
+                ("tiff grey 16", new TiffEncoder { Photometric = TiffPhotometric.BlackIsZero, BitsPerPixel = 16, Predictor = TiffPredictor.Horizontal }, false),
+                ("tiff rgb 16", new TiffEncoder { Photometric = TiffPhotometric.Rgb, BitsPerPixel = 48, Compression = TiffCompression.Deflate }, false),
+                ("tiff cmyk", new TiffEncoder { Photometric = TiffPhotometric.Separated }, false),
+                ("tiff 1-bit", new TiffEncoder { BitsPerPixel = 1, Compression = TiffCompression.PackBits }, true),
+                ("tiff 1-bit white0", new TiffEncoder { BitsPerPixel = 1, Photometric = TiffPhotometric.WhiteIsZero }, true),
+                ("tiff ccitt t4", new TiffEncoder { Compression = TiffCompression.CcittT4 }, true),
+                ("tiff ccitt t6", new TiffEncoder { Compression = TiffCompression.CcittT6 }, true),
+                ("tiff ccitt t6 b0", new TiffEncoder { Compression = TiffCompression.CcittT6, Photometric = TiffPhotometric.BlackIsZero }, true),
             };
 
             foreach (var (label, encoder, exact) in variants)
             {
                 using var stream = new MemoryStream();
-                source.Save(stream, encoder);
+                try
+                {
+                    source.Save(stream, encoder);
+                }
+                catch (NotImplementedException)
+                {
+                    // TIFF's CCITT variants until the CCITT codecs are merged.
+                    Console.WriteLine($"skip  {name,-14} {label,-18} skipped: CCITT not merged");
+                    continue;
+                }
+
                 var bytes = stream.ToArray();
 
                 using var ours = Image.Load(bytes);

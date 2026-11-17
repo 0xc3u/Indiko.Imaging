@@ -22,13 +22,28 @@ public sealed class IndikoRunner : ScenarioRunner
     {
         // Every format identifies; the catalog's identify scenarios need nothing more.
         ScenarioKind.Identify => true,
-        ScenarioKind.Decode or ScenarioKind.DecodeToSize => CanDecode(scenario.Input),
-        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg",
+        ScenarioKind.Decode or ScenarioKind.DecodeToSize => CanDecode(scenario.Input) && (scenario.Id != "decode/tiff-ccitt-g4" || CcittAvailable.Value),
+        ScenarioKind.Encode => CanDecode(scenario.Input) && scenario.Arg("format") is "ppm" or "png" or "jpeg" or "tiff",
         ScenarioKind.Convert => CanDecode(scenario.Input),
         ScenarioKind.Process => CanDecode(scenario.Input) && (scenario.OptionalArg("overlay") is not { } overlay || CanDecode(overlay)),
         ScenarioKind.Pipeline => scenario.Id == "pipeline/thumbnail-jpeg",
         _ => false,
     };
+
+    /// <summary>Whether the CCITT codecs TIFF uses for bilevel pages exist yet: a one-pixel Group 4 file is written.</summary>
+    private static readonly Lazy<bool> CcittAvailable = new(() =>
+    {
+        try
+        {
+            using var pixel = Image.Create(1, 1, PixelFormat.Gray8);
+            pixel.Save(Stream.Null, new Formats.Tiff.TiffEncoder { Compression = Formats.Tiff.TiffCompression.CcittT6 });
+            return true;
+        }
+        catch (NotImplementedException)
+        {
+            return false;
+        }
+    });
 
     private static bool CanDecode(string input) =>
         ImagingConfiguration.Default.Formats.FindByExtension(Path.GetExtension(input))?.CanDecode == true;
@@ -136,6 +151,18 @@ public sealed class IndikoRunner : ScenarioRunner
             Quality = scenario.IntArg("quality"),
             Subsampling = scenario.Arg("subsampling") == "444" ? Formats.Jpeg.JpegSubsampling.Ratio444 : Formats.Jpeg.JpegSubsampling.Ratio420,
             Progressive = scenario.BoolArg("progressive"),
+        },
+        "tiff" => new Formats.Tiff.TiffEncoder
+        {
+            Compression = scenario.Arg("compression") switch
+            {
+                "lzw" => Formats.Tiff.TiffCompression.Lzw,
+                "deflate" => Formats.Tiff.TiffCompression.Deflate,
+                "packbits" => Formats.Tiff.TiffCompression.PackBits,
+                "none" => Formats.Tiff.TiffCompression.None,
+                var c => throw new NotSupportedException(c),
+            },
+            Predictor = scenario.OptionalArg("predictor") == "horizontal" ? Formats.Tiff.TiffPredictor.Horizontal : Formats.Tiff.TiffPredictor.None,
         },
         var f => throw new NotSupportedException(f),
     };

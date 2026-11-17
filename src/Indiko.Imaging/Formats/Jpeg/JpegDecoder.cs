@@ -40,6 +40,15 @@ internal sealed class JpegDecoder
 
     public static Image Decode(ReadOnlyMemory<byte> data, LoadOptions options) => new JpegDecoder(options).Run(data.Span);
 
+    /// <summary>
+    /// Decode with the colour model given by the container rather than by markers, as TIFF does
+    /// for its JPEG-compressed strips and tiles. Ignored when the component count does not fit.
+    /// </summary>
+    internal static Image Decode(ReadOnlyMemory<byte> data, LoadOptions options, JpegColor color) =>
+        new JpegDecoder(options) { _colorOverride = color }.Run(data.Span);
+
+    private JpegColor? _colorOverride;
+
     private Image Run(ReadOnlySpan<byte> data)
     {
         if (data.Length < 4 || data[0] != 0xFF || data[1] != 0xD8)
@@ -1077,6 +1086,16 @@ internal sealed class JpegDecoder
 
     private JpegColor ColorSpace()
     {
+        if (_colorOverride is { } forced && _components.Length == forced switch
+        {
+            JpegColor.Gray => 1,
+            JpegColor.YCbCr or JpegColor.Rgb => 3,
+            _ => 4,
+        })
+        {
+            return forced;
+        }
+
         switch (_components.Length)
         {
             case 1:
