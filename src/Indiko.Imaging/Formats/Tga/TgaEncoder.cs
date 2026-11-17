@@ -150,43 +150,34 @@ public sealed class TgaEncoder : ImageEncoder
             }
         });
 
-        if (!rle && TryReserve(destination, (long)rowBytes * height, TgaHeader.FooterSize, out var reserved, out var at))
+        // Rows are converted in parallel into a chunk that stays in cache, then written. Writing
+        // straight into a memory stream's buffer was measured slower: growing the stream clears
+        // the new space on one thread first. Overlapping writing with converting was slower too.
+        var rowsPerChunk = Math.Clamp(ChunkBytes / slot, 1, height);
+        var chunk = ArrayPool<byte>.Shared.Rent(rowsPerChunk * slot);
+        var lengths = rle ? new int[rowsPerChunk] : null;
+        try
         {
-            // Straight into a memory stream's own buffer, each row by the thread that converts it.
-            // Converting into a chunk that one thread then copies was measured up to three times
-            // slower: that thread has to fetch every line from the caches of the others.
-            Fill(reserved, at, 0, height, null);
-        }
-        else
-        {
-            // Rows are converted in parallel into a chunk that stays in cache, then written.
-            // (Writing while the next chunk is converted was measured slower.)
-            var rowsPerChunk = Math.Clamp(ChunkBytes / slot, 1, height);
-            var chunk = ArrayPool<byte>.Shared.Rent(rowsPerChunk * slot);
-            var lengths = rle ? new int[rowsPerChunk] : null;
-            try
+            for (var first = 0; first < height; first += rowsPerChunk)
             {
-                for (var first = 0; first < height; first += rowsPerChunk)
+                var rows = Math.Min(rowsPerChunk, height - first);
+                Fill(chunk, 0, first, rows, lengths);
+                if (lengths is not null)
                 {
-                    var rows = Math.Min(rowsPerChunk, height - first);
-                    Fill(chunk, 0, first, rows, lengths);
-                    if (lengths is not null)
+                    for (var r = 0; r < rows; r++)
                     {
-                        for (var r = 0; r < rows; r++)
-                        {
-                            destination.Write(chunk, r * slot, lengths[r]);
-                        }
-                    }
-                    else
-                    {
-                        destination.Write(chunk, 0, rows * rowBytes);
+                        destination.Write(chunk, r * slot, lengths[r]);
                     }
                 }
+                else
+                {
+                    destination.Write(chunk, 0, rows * rowBytes);
+                }
             }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(chunk);
-            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunk);
         }
 
         // TGA 2.0 footer: no extension area, no developer directory.
@@ -194,52 +185,6 @@ public sealed class TgaEncoder : ImageEncoder
         footer[..8].Clear();
         TgaHeader.Signature.CopyTo(footer[8..]);
         destination.Write(footer);
-    }
-
-    /// <summary>
-    /// When <paramref name="destination"/> is a memory stream that exposes its buffer, extend it by
-    /// <paramref name="bytes"/>, with capacity for <paramref name="more"/> after them, and return
-    /// where they start, so they can be written in place.
-    /// </summary>
-    private static bool TryReserve(Stream destination, long bytes, int more, out byte[] buffer, out int offset)
-    {
-        buffer = [];
-        offset = 0;
-        if (destination is not MemoryStream stream || !stream.CanWrite || !stream.TryGetBuffer(out _))
-        {
-            return false;
-        }
-
-        var position = stream.Position;
-        var end = position + bytes;
-        if (end + more > Array.MaxLength)
-        {
-            return false;
-        }
-
-        if (stream.Capacity < end + more)
-        {
-            try
-            {
-                stream.Capacity = (int)(end + more);
-            }
-            catch (NotSupportedException)
-            {
-                // A stream over a fixed array cannot grow.
-                return false;
-            }
-        }
-
-        if (stream.Length < end)
-        {
-            stream.SetLength(end);
-        }
-
-        stream.TryGetBuffer(out var segment);
-        buffer = segment.Array!;
-        offset = segment.Offset + (int)position;
-        stream.Position = end;
-        return true;
     }
 
     /// <summary>RGBA to little-endian A1R5G5B5, each component rounded to the nearest of 32 levels.</summary>
