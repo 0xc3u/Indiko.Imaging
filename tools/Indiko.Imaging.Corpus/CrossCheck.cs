@@ -9,6 +9,7 @@ using Indiko.Imaging.Formats.Png;
 using Indiko.Imaging.Formats.Tiff;
 using Indiko.Imaging.Formats.Qoi;
 using Indiko.Imaging.Formats.Tga;
+using Indiko.Imaging.Formats.Webp.Lossless;
 
 namespace Indiko.Imaging.Corpus;
 
@@ -128,6 +129,7 @@ internal static class CrossCheck
 
         failures += CheckGifFrames(folder);
         failures += BitmapsAndIcons(folder);
+        failures += LosslessWebp(folder);
         return failures == 0 ? 0 : 1;
     }
 
@@ -291,5 +293,162 @@ internal static class CrossCheck
         }
 
         return failures;
+    }
+
+    /// <summary>
+    /// The VP8L encoder: its bitstreams in a minimal simple-format container, read back by the
+    /// established decoder (exactly the source, or for near-lossless exactly this library's own
+    /// decode, with the deviation from the source reported), next to the established encoder's
+    /// size for the same input and method.
+    /// </summary>
+    private static int LosslessWebp(string folder)
+    {
+        var failures = 0;
+        var inputs = new List<(string Name, uint[] Pixels, int Width, int Height)>();
+        foreach (var name in new[] { "small-vga.png", "overlay-vga-rgba.png", "photo-12mp.png", "photo-12mp-palette.png" })
+        {
+            using var image = Image.Load(Path.Combine(folder, name));
+            var rgba = new byte[image.Width * image.Height * 4];
+            image.CopyPixels(rgba, ExchangeFormat.Rgba8);
+            inputs.Add((name, ToArgb(rgba), image.Width, image.Height));
+        }
+
+        // Few colours, for every bundling width of the colour-indexing transform.
+        foreach (var colours in new[] { 2, 4, 16, 200 })
+        {
+            var px = new uint[640 * 480];
+            for (var i = 0; i < px.Length; i++)
+            {
+                var x = i % 640;
+                var y = i / 640;
+                var index = ((x / 9) + (y / 7 * 3) + (x * y / 211)) % colours;
+                px[i] = 0xFF000000u | (uint)(index * 0x00350F1B % 0x01000000);
+            }
+
+            inputs.Add(($"graphic-{colours}c", px, 640, 480));
+        }
+
+        foreach (var (name, px, width, height) in inputs)
+        {
+            var large = width * height > 1_000_000;
+            var cases = new List<(string Label, Vp8LEncodeOptions Options)>();
+            foreach (var method in large ? new[] { 4 } : [0, 2, 4, 6])
+            {
+                cases.Add(($"m{method}", new Vp8LEncodeOptions(method, 75, 100, true)));
+            }
+
+            if (name.StartsWith("small", StringComparison.Ordinal))
+            {
+                cases.Add(("m4 near 80", new Vp8LEncodeOptions(4, 75, 80, true)));
+                cases.Add(("m4 near 60", new Vp8LEncodeOptions(4, 75, 60, true)));
+                cases.Add(("m4 near 20", new Vp8LEncodeOptions(4, 75, 20, true)));
+            }
+
+            if (name.StartsWith("overlay", StringComparison.Ordinal))
+            {
+                cases.Add(("m4 not exact", new Vp8LEncodeOptions(4, 75, 100, false)));
+            }
+
+            foreach (var (label, options) in cases)
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                var bitstream = Vp8LEncoder.Encode(px, width, height, width, options, headerless: false, ImagingConfiguration.Default);
+                var ms = clock.Elapsed.TotalMilliseconds;
+                var file = Riff(bitstream);
+
+                var mine = new uint[width * height];
+                Vp8LDecoder.Decode(bitstream, width, height, false, mine, ImagingConfiguration.Default);
+
+                uint[] theirs;
+                try
+                {
+                    using var reference = new MagickImage(file);
+                    using var pixels = reference.GetPixelsUnsafe();
+                    theirs = ToArgb(pixels.ToByteArray(PixelMapping.RGBA)!);
+                }
+                catch (MagickException ex)
+                {
+                    Console.WriteLine($"FAIL  {name,-22} vp8l {label,-13} the established decoder refuses it: {ex.Message}");
+                    failures++;
+                    continue;
+                }
+
+                var lossless = options.NearLossless == 100;
+                var ok = true;
+                var maxDeviation = 0;
+                for (var i = 0; i < px.Length && ok; i++)
+                {
+                    // Without Exact, the colour under a fully transparent pixel is free.
+                    var free = !options.Exact && px[i] < 0x01000000u;
+                    var want = lossless ? px[i] : mine[i];
+                    ok = free ? theirs[i] >> 24 == 0 && mine[i] >> 24 == 0 : theirs[i] == want && mine[i] == want;
+                    if (!free)
+                    {
+                        for (var shift = 0; shift < 32; shift += 8)
+                        {
+                            maxDeviation = Math.Max(maxDeviation, Math.Abs((int)((mine[i] >> shift) & 0xFF) - (int)((px[i] >> shift) & 0xFF)));
+                        }
+                    }
+                }
+
+                var established = EstablishedSize(px, width, height, options);
+                failures += ok ? 0 : 1;
+                Console.WriteLine($"{(ok ? "ok  " : "FAIL")}  {name,-22} vp8l {label,-13} {file.Length,12:N0} B ({(100.0 * file.Length / established) - 100,6:+0.0;-0.0} % against {established,12:N0} B)  {ms,7:0} ms  max deviation {maxDeviation}");
+            }
+        }
+
+        return failures;
+    }
+
+    private static uint[] ToArgb(byte[] rgba)
+    {
+        var px = new uint[rgba.Length / 4];
+        for (var i = 0; i < px.Length; i++)
+        {
+            px[i] = ((uint)rgba[(4 * i) + 3] << 24) | ((uint)rgba[4 * i] << 16) | ((uint)rgba[(4 * i) + 1] << 8) | rgba[(4 * i) + 2];
+        }
+
+        return px;
+    }
+
+    /// <summary>A simple-format WebP file around a VP8L bitstream.</summary>
+    private static byte[] Riff(byte[] bitstream)
+    {
+        var padded = bitstream.Length + (bitstream.Length & 1);
+        var file = new byte[20 + padded];
+        "RIFF"u8.CopyTo(file);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(4), (uint)(12 + padded));
+        "WEBPVP8L"u8.CopyTo(file.AsSpan(8));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(16), (uint)bitstream.Length);
+        bitstream.CopyTo(file, 20);
+        return file;
+    }
+
+    /// <summary>The size of the established encoder's file for the same pixels and settings.</summary>
+    private static long EstablishedSize(uint[] px, int width, int height, Vp8LEncodeOptions options)
+    {
+        var rgba = new byte[px.Length * 4];
+        for (var i = 0; i < px.Length; i++)
+        {
+            rgba[4 * i] = (byte)(px[i] >> 16);
+            rgba[(4 * i) + 1] = (byte)(px[i] >> 8);
+            rgba[(4 * i) + 2] = (byte)px[i];
+            rgba[(4 * i) + 3] = (byte)(px[i] >> 24);
+        }
+
+        using var image = new MagickImage(rgba, new PixelReadSettings((uint)width, (uint)height, StorageType.Char, PixelMapping.RGBA));
+        image.Settings.SetDefine(MagickFormat.WebP, "lossless", "true");
+        image.Settings.SetDefine(MagickFormat.WebP, "method", options.Method.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (options.NearLossless < 100)
+        {
+            image.Settings.SetDefine(MagickFormat.WebP, "near-lossless", options.NearLossless.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        if (options.Exact)
+        {
+            image.Settings.SetDefine(MagickFormat.WebP, "exact", "true");
+        }
+
+        return image.ToByteArray(MagickFormat.WebP).Length;
     }
 }
