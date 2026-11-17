@@ -12,6 +12,7 @@ namespace Indiko.Imaging.Formats.Webp.Lossless;
 internal static class Vp8LDecoder
 {
     private const int BandRows = 16;
+    private const int PipelinePixels = 1 << 18;
 
     /// <summary>Reads the 5-byte VP8L header (signature 0x2F, 14-bit width-1, 14-bit height-1, alpha hint, version).</summary>
     public static (int Width, int Height, bool AlphaHint) ReadHeader(ReadOnlySpan<byte> data)
@@ -111,6 +112,7 @@ internal static class Vp8LDecoder
         private readonly byte[] _lengths = new byte[LiteralCount + LengthPrefixCount + (1 << MaxCacheBits)];
         private readonly List<Transform> _transforms = [];
         private uint[]? _savedRow;
+        private TransformWorker? _worker;
 
         public void DecodeMain(ref Vp8LBitReader reader, int width, int height, Span<uint> argb)
         {
@@ -164,7 +166,32 @@ internal static class Vp8LDecoder
 
             using var owner = configuration.Allocator.Allocate(checked(xsize * height * 4), clear: false);
             var residual = MemoryMarshal.Cast<byte, uint>(owner.Memory.Span)[..(xsize * height)];
-            DecodePixels(ref reader, residual, argb, xsize, height, image);
+            if (configuration.MaxDegreeOfParallelism < 2 || width * height < PipelinePixels)
+            {
+                DecodePixels(ref reader, residual, argb, xsize, height, image);
+                return;
+            }
+
+            // The inverse transforms run on a second thread, a band behind the entropy decoding.
+            unsafe
+            {
+                fixed (uint* r = residual)
+                fixed (uint* a = argb)
+                {
+                    var worker = new TransformWorker(this, (nint)r, residual.Length, (nint)a, argb.Length, xsize, height);
+                    _worker = worker;
+                    try
+                    {
+                        DecodePixels(ref reader, residual, argb, xsize, height, image);
+                        worker.Finish();
+                    }
+                    finally
+                    {
+                        worker.Dispose();
+                        _worker = null;
+                    }
+                }
+            }
         }
 
         private uint[] DecodeSubImage(ref Vp8LBitReader reader, int width, int height)
@@ -558,9 +585,100 @@ internal static class Vp8LDecoder
                 throw new InvalidImageContentException("The VP8L bitstream ends inside its pixel data.");
             }
 
-            if (transforms)
+            if (_worker is not null)
+            {
+                _worker.Publish(y1);
+            }
+            else if (transforms)
             {
                 ApplyTransforms(data, output, width, y0, y1);
+            }
+        }
+
+        /// <summary>Applies the inverse transforms to bands of rows as the entropy decoding publishes them.</summary>
+        private sealed class TransformWorker : IDisposable
+        {
+            private readonly ImageDecoder _owner;
+            private readonly nint _residual;
+            private readonly int _residualLength;
+            private readonly nint _argb;
+            private readonly int _argbLength;
+            private readonly int _packedWidth;
+            private readonly int _height;
+            private readonly SemaphoreSlim _signal = new(0);
+            private readonly Task _task;
+            private int _published;
+            private volatile bool _stop;
+
+            public TransformWorker(ImageDecoder owner, nint residual, int residualLength, nint argb, int argbLength, int packedWidth, int height)
+            {
+                _owner = owner;
+                _residual = residual;
+                _residualLength = residualLength;
+                _argb = argb;
+                _argbLength = argbLength;
+                _packedWidth = packedWidth;
+                _height = height;
+                _task = Task.Run(Run);
+            }
+
+            public void Publish(int rows)
+            {
+                Volatile.Write(ref _published, rows);
+                _signal.Release();
+            }
+
+            /// <summary>Waits until every published row is transformed.</summary>
+            public void Finish()
+            {
+                try
+                {
+                    _task.Wait();
+                }
+                catch (AggregateException e) when (e.InnerExceptions.Count == 1)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e.InnerExceptions[0]);
+                }
+            }
+
+            /// <summary>Stops the worker and waits for it, so that it no longer touches the buffers.</summary>
+            public void Dispose()
+            {
+                _stop = true;
+                _signal.Release();
+                try
+                {
+                    _task.Wait();
+                }
+                catch (AggregateException)
+                {
+                    // Already reported by Finish, or superseded by the decoder's own error.
+                }
+
+                _signal.Dispose();
+            }
+
+            private unsafe void Run()
+            {
+                var done = 0;
+                while (done < _height)
+                {
+                    _signal.Wait();
+                    if (_stop)
+                    {
+                        return;
+                    }
+
+                    var target = Volatile.Read(ref _published);
+                    var residual = new ReadOnlySpan<uint>((void*)_residual, _residualLength);
+                    var argb = new Span<uint>((void*)_argb, _argbLength);
+                    while (done < target)
+                    {
+                        var end = Math.Min(target, done + BandRows);
+                        _owner.ApplyTransforms(residual, argb, _packedWidth, done, end);
+                        done = end;
+                    }
+                }
             }
         }
 

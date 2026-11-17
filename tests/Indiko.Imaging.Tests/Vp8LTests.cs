@@ -1117,6 +1117,20 @@ public sealed class Vp8LTests
     }
 
     [Fact]
+    public void DamageInALargeImageStopsTheTransformThread()
+    {
+        // Large enough for the inverse transforms to run on their own thread.
+        var px = Photo(700, 400);
+        var stream = Vp8LEncoder.Encode(px, 700, 400, 700, new Vp8LEncodeOptions(2, 75, 100, true), false, Config);
+        AssertSame(px, Decode(stream, 700, 400));
+        for (var k = 1; k < 10; k++)
+        {
+            var cut = stream[..(stream.Length * k / 10)];
+            Assert.Throws<InvalidImageContentException>(() => Decode(cut, 700, 400));
+        }
+    }
+
+    [Fact]
     public void CorruptStreamsFailCleanly()
     {
         // Flipped bits either still decode or are refused as damaged; nothing else may happen.

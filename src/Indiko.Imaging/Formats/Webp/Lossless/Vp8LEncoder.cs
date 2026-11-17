@@ -189,26 +189,26 @@ internal static class Vp8LEncoder
             // Effort grows with the method; quality scales the hash-chain depth inside it.
             var chain = method switch
             {
-                0 => 0,
-                1 => 4,
-                2 => 8,
-                3 => 16,
+                0 => 4,
+                1 => 8,
+                2 => 16,
+                3 => 24,
                 4 => 64,
-                5 => 64,
+                5 => 96,
                 _ => 160,
             };
-            chain = chain == 0 ? 0 : Math.Max(1, chain * (25 + quality) / 100);
+            chain = Math.Max(1, chain * (25 + quality) / 100);
             var nice = method < 3 ? 64 : method < 5 ? 256 : 1024;
-            var lz = new Vp8LLzParams((1 << 20) - 120, chain, nice, Optimal: method >= 3, MaxCacheBits: method == 0 ? 6 : 10, Passes: method >= 4 ? 2 : 1);
+            var lz = new Vp8LLzParams((1 << 20) - 120, chain, nice, Optimal: true, MaxCacheBits: method == 0 ? 6 : 10, Passes: method >= 4 ? 2 : 1);
             return new Settings(
                 lz,
                 method <= 1 ? FewModes : method <= 2 ? SomeModes : AllModes,
                 method >= 4 ? 2 : 1,
                 method >= 5 ? 2 : method >= 2 ? 1 : 0,
-                MetaCodes: method >= 3,
+                MetaCodes: method >= 1,
                 MaxClusters: 1000,
-                Refinements: method >= 5 ? 3 : quality >= 50 ? 2 : 1,
-                GreedyLimit: method >= 6 ? 4096 : method == 5 ? 2000 : method == 4 ? 1000 : 300);
+                Refinements: method >= 5 ? 3 : method <= 2 ? 0 : quality >= 50 ? 2 : 1,
+                GreedyLimit: method >= 6 ? 4096 : method == 5 ? 2000 : method == 4 ? 1000 : method == 3 ? 300 : 64);
         }
     }
 
