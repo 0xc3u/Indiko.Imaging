@@ -1064,14 +1064,6 @@ public sealed class TiffTests
         }
     }
 
-    [Fact]
-    public void WebPCompressionIsRefusedClearly()
-    {
-        var bytes = Build(false, NewPage(1, 1, 8, 3, 2, compression: 50001).Chunk(0));
-        var e = Assert.Throws<ImageFormatNotSupportedException>(() => Image.Load(bytes));
-        Assert.Contains("WebP", e.Message);
-    }
-
     // ---------------- JPEG ----------------
 
     private static Image Photo(int width, int height)
@@ -1134,6 +1126,38 @@ public sealed class TiffTests
         using var image = Image.Load(Build(false, page));
         Assert.Equal(PixelFormat.Rgb8, image.Format);
         Assert.Equal(Raw(expected), Raw(image));
+    }
+
+    [Fact]
+    public void WebpStripsDecode()
+    {
+        // Two strips, each a complete lossless WebP file of its rows (compression 50001).
+        using var source = Photo(40, 32);
+        using var top = source.Clone();
+        top.Apply(p => p.Crop(new Processing.Rectangle(0, 0, 40, 16)));
+        using var bottom = source.Clone();
+        bottom.Apply(p => p.Crop(new Processing.Rectangle(0, 16, 40, 16)));
+        byte[] Webp(Image strip)
+        {
+            using var stream = new MemoryStream();
+            strip.Save(stream, new Formats.Webp.WebpEncoder { Lossless = true });
+            return stream.ToArray();
+        }
+
+        var page = NewPage(40, 32, 8, 3, 2, compression: 50001, rowsPerStrip: 16).Chunk(Webp(top)).Chunk(Webp(bottom));
+        using var image = Image.Load(Build(false, page));
+        Assert.Equal(PixelFormat.Rgb8, image.Format);
+        Assert.Equal(Raw(source), Raw(image));
+    }
+
+    [Fact]
+    public void ADamagedWebpStripFollowsTheIntegrityMode()
+    {
+        var page = NewPage(8, 4, 8, 3, 2, compression: 50001).Chunk([.. "RIFF"u8, 0x10, 0, 0, 0, .. "WEBPVP8L"u8]);
+        var file = Build(false, page);
+        Assert.Throws<InvalidImageContentException>(() => Image.Load(file));
+        using var tolerant = Image.Load(file, new LoadOptions { Integrity = DecodeIntegrity.TolerateImageData });
+        Assert.Equal(new Size(8, 4), tolerant.Size);
     }
 
     [Fact]

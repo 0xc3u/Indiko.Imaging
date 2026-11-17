@@ -287,14 +287,10 @@ internal static class TiffDecoder
     public static PixelBuffer DecodePage(TiffReader reader, TiffPage page, ReadOnlyMemory<byte> data, LoadOptions options, Icc.IccTransform? cmykProfile = null)
     {
         var configuration = options.Configuration;
-        if (page.Compression == TiffCompressionValue.WebP)
-        {
-            throw new ImageFormatNotSupportedException("TIFF compressed with WebP (50001) cannot be decoded until WebP decoding is available.");
-        }
-
         if (page.Compression is not (TiffCompressionValue.None or TiffCompressionValue.CcittRle or TiffCompressionValue.CcittT4
             or TiffCompressionValue.CcittT6 or TiffCompressionValue.Lzw or TiffCompressionValue.OldJpeg or TiffCompressionValue.Jpeg
-            or TiffCompressionValue.Deflate or TiffCompressionValue.DeflateOld or TiffCompressionValue.PackBits))
+            or TiffCompressionValue.Deflate or TiffCompressionValue.DeflateOld or TiffCompressionValue.PackBits
+            or TiffCompressionValue.WebP))
         {
             throw new ImageFormatNotSupportedException($"TIFF compression {page.Compression} is not supported.");
         }
@@ -479,6 +475,12 @@ internal static class TiffDecoder
             if (_page.IsJpeg)
             {
                 DecodeJpegChunk(chunk, coded, x0, y0, pixels, rows);
+                return;
+            }
+
+            if (_page.Compression == TiffCompressionValue.WebP)
+            {
+                DecodeWebpChunk(chunk, coded, x0, y0, pixels, rows);
                 return;
             }
 
@@ -787,6 +789,35 @@ internal static class TiffDecoder
             catch (IndexOutOfRangeException e)
             {
                 throw Damaged(chunk, "holds invalid JPEG data: " + e.Message);
+            }
+
+            using (image)
+            {
+                CopyJpeg(image, x0, y0, pixels, rows);
+            }
+        }
+
+        /// <summary>A strip or tile that is a complete WebP file (compression 50001).</summary>
+        private void DecodeWebpChunk(int chunk, ReadOnlyMemory<byte> coded, int x0, int y0, int pixels, int rows)
+        {
+            if (_page.Planar || _page.Bits != 8 || _page.Photometric != TiffPhotometricValue.Rgb)
+            {
+                throw new ImageFormatNotSupportedException("WebP-compressed TIFF is supported for chunky 8-bit RGB and RGBA only.");
+            }
+
+            Image image;
+            using var source = ImageSource.FromMemory(coded);
+            try
+            {
+                image = ImageFormats.Webp.Decode(source, JpegOptions with { ColorProfiles = ColorProfileHandling.Preserve });
+            }
+            catch (InvalidImageContentException) when (_tolerant)
+            {
+                return;
+            }
+            catch (InvalidImageContentException e)
+            {
+                throw Damaged(chunk, "holds invalid WebP data: " + e.Message);
             }
 
             using (image)
