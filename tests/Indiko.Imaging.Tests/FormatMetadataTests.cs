@@ -219,7 +219,10 @@ public sealed class FormatMetadataTests
     // ---------------------------------------------------------------- JPEG
 
     [Theory]
+    [InlineData(1)]
     [InlineData(10)]
+    [InlineData(25)]
+    [InlineData(31)]
     [InlineData(50)]
     [InlineData(75)]
     [InlineData(90)]

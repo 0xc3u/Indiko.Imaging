@@ -386,9 +386,20 @@ internal sealed class JpegMetadataReader(LoadOptions options)
             return null;
         }
 
+        // The scale the luma table implies (its sum against Annex K's) gives the quality to within
+        // rounding; the neighbours around it decide.
+        long sum = 0, baseSum = 0;
+        for (var i = 0; i < 64; i++)
+        {
+            sum += luma[i];
+            baseSum += JpegEncoder.LumaBase[i];
+        }
+
+        var scale = sum * 100.0 / baseSum;
+        var guess = scale <= 100 ? (int)Math.Round((200 - scale) / 2) : (int)Math.Round(5000 / scale);
         var best = 0;
         var bestError = double.MaxValue;
-        for (var q = 1; q <= 100; q++)
+        for (var q = guess <= 30 ? 1 : guess - 3; q <= Math.Min(100, guess + 3); q++) // clamping to 255 hides low qualities: search all of them
         {
             var error = Error(luma, JpegEncoder.ScaledTable(JpegEncoder.LumaBase, q));
             if (chroma is not null)
