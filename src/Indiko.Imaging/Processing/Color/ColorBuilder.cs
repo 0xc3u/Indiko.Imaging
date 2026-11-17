@@ -55,8 +55,10 @@ public sealed partial class ProcessingBuilder
     public ProcessingBuilder Opacity(float amount, Rectangle? area = null) =>
         Point(new MatrixStep($"Opacity({amount})", ColorMatrices.Opacity(amount)), area);
 
-    /// <summary>A custom colour matrix applied only inside <paramref name="area"/>.</summary>
-    public ProcessingBuilder ColorMatrix(ColorMatrix matrix, Rectangle area) =>
+    /// <summary>A custom colour matrix.</summary>
+    /// <param name="matrix">The matrix.</param>
+    /// <param name="area">Where to apply it; everywhere when null.</param>
+    public ProcessingBuilder ColorMatrix(ColorMatrix matrix, Rectangle? area = null) =>
         Point(new MatrixStep("ColorMatrix", matrix), area);
 
     // ---------------- looks ----------------
@@ -69,27 +71,19 @@ public sealed partial class ProcessingBuilder
     public ProcessingBuilder Kodachrome(Rectangle? area = null) =>
         Point(new MatrixStep("Kodachrome", ColorMatrices.Kodachrome), area);
 
-    /// <summary>The colours of the lomograph-like look only, <see cref="ColorMatrices.Lomograph"/>.</summary>
-    public ProcessingBuilder LomographMatrix(Rectangle? area = null) =>
-        Point(new MatrixStep("LomographMatrix", ColorMatrices.Lomograph), area);
-
-    /// <summary>The colours of the Polaroid-like look only, <see cref="ColorMatrices.Polaroid"/>.</summary>
-    public ProcessingBuilder PolaroidMatrix(Rectangle? area = null) =>
-        Point(new MatrixStep("PolaroidMatrix", ColorMatrices.Polaroid), area);
-
     /// <summary>
     /// The full lomograph-like look: <see cref="ColorMatrices.Lomograph"/> colours and a black
     /// vignette a little tighter than the default (radii 0.85 of the half-diagonal ellipse).
     /// </summary>
     public ProcessingBuilder Lomograph(Rectangle? area = null) =>
-        LomographMatrix(area).Add(RadialBlend.Vignette("Lomograph vignette", new RgbaF(0, 0, 0, 1), 0, 0, area, defaultScale: 0.85f));
+        Point(new MatrixStep("LomographMatrix", ColorMatrices.Lomograph), area).Add(RadialBlend.Vignette("Lomograph vignette", new RgbaF(0, 0, 0, 1), 0, 0, area, defaultScale: 0.85f));
 
     /// <summary>
     /// The full Polaroid-like look: <see cref="ColorMatrices.Polaroid"/> colours, a warm glow
     /// (orange at 30 %) in the middle and a dark brown vignette at the edges.
     /// </summary>
     public ProcessingBuilder Polaroid(Rectangle? area = null) =>
-        PolaroidMatrix(area)
+        Point(new MatrixStep("PolaroidMatrix", ColorMatrices.Polaroid), area)
             .Add(RadialBlend.Glow("Polaroid glow", new RgbaF(1, 0.6f, 0.3f, 0.3f), 0, area))
             .Add(RadialBlend.Vignette("Polaroid vignette", new RgbaF(0.13f, 0.07f, 0.02f, 1), 0, 0, area));
 

@@ -786,7 +786,7 @@ internal sealed class PngDecoder
         metadata.BlendMode = frame.Blend == 1 ? FrameBlendMode.Over : FrameBlendMode.Source;
         metadata.EncodedBounds = frame.X == 0 && frame.Y == 0 && frame.Width == width && frame.Height == height
             ? null
-            : new Processing.Rectangle(frame.X, frame.Y, frame.Width, frame.Height);
+            : new Rectangle(frame.X, frame.Y, frame.Width, frame.Height);
         metadata.SetFormatMetadata(new PngFrameMetadata { DelayNumerator = frame.DelayNumerator, DelayDenominator = frame.DelayDenominator });
     }
 

@@ -8,7 +8,7 @@ namespace Indiko.Imaging.Formats.Gif;
 public sealed class GifMetadata : IFormatMetadata
 {
     /// <summary>Whether the frames used one global colour table or local ones.</summary>
-    public GifColorTableMode ColorTableMode { get; set; } = GifColorTableMode.Global;
+    public ColorTableMode ColorTableMode { get; set; } = ColorTableMode.Global;
 
     /// <summary>The logical screen's background colour index.</summary>
     public byte BackgroundColorIndex { get; set; }

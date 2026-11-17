@@ -29,21 +29,6 @@ public sealed class IndexedFrame
     public ReadOnlySpan<byte> Row(int y) => Indices.AsSpan(y * Width, Width);
 }
 
-/// <summary>
-/// The common dither choices by name: a shorthand for <see cref="ColorQuantizer.Dither"/>.
-/// </summary>
-public enum Dithering
-{
-    /// <summary>Each pixel takes its nearest palette colour (<see cref="ColorQuantizer.Dither"/> is null).</summary>
-    None,
-
-    /// <summary>Floyd–Steinberg error diffusion (<see cref="Ditherer.FloydSteinberg"/>).</summary>
-    FloydSteinberg,
-
-    /// <summary>Any other <see cref="Ditherer"/>; read <see cref="ColorQuantizer.Dither"/>.</summary>
-    Other,
-}
-
 /// <summary>What happens to fully transparent pixels (alpha 0).</summary>
 public enum TransparencyHandling
 {
@@ -123,22 +108,6 @@ public abstract class ColorQuantizer
 
     /// <summary>How error is hidden when mapping; null maps each pixel to its nearest colour.</summary>
     public Ditherer? Dither { get; init; } = Ditherer.FloydSteinberg;
-
-    /// <summary>
-    /// <see cref="Dither"/> by name, for the common choices. Setting <see cref="Dithering.Other"/>
-    /// is not allowed: give the ditherer itself.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">Set to <see cref="Dithering.Other"/> or an undefined value.</exception>
-    public Dithering Dithering
-    {
-        get => Dither is null ? Dithering.None : ReferenceEquals(Dither, Ditherer.FloydSteinberg) ? Dithering.FloydSteinberg : Dithering.Other;
-        init => Dither = value switch
-        {
-            Dithering.None => null,
-            Dithering.FloydSteinberg => Ditherer.FloydSteinberg,
-            _ => throw new ArgumentOutOfRangeException(nameof(value), "Give the ditherer itself through Dither."),
-        };
-    }
 
     /// <summary>
     /// How much dither is applied, 0..1: the fraction of error spread, or the scale of the ordered

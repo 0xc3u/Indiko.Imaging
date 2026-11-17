@@ -24,7 +24,7 @@ internal sealed class DrawImagePass(DrawImageStep step) : Pass
             // Resample to the target rectangle, unless tiling.
             if (step.Target is { } target && !step.Repeat && (target.Width != overlay.Width || target.Height != overlay.Height))
             {
-                owned = new ResizePass(new ResizeOptions { Size = new Size(target.Width, target.Height), Filter = step.Resampler })
+                owned = new ResizePass(new ResizeOptions { Size = new Size(target.Width, target.Height), Resampler = step.Resampler })
                     .Run(context, overlay, mayModify: false);
                 overlay = owned;
             }

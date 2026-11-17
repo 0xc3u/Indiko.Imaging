@@ -222,8 +222,7 @@ internal static class ExifOrientationTag
 
     private static byte[] Rewrite(byte[] exif, int start, int width, int height)
     {
-        var profile = Metadata.ExifProfile.TryParse(exif.AsSpan(start));
-        if (profile is null)
+        if (!Metadata.ExifProfile.TryParse(exif.AsSpan(start), out var profile))
         {
             return exif;
         }

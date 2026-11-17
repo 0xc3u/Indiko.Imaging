@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Indiko.Imaging.ColorSpaces;
 
 namespace Indiko.Imaging.Formats.Exr;
 
@@ -47,7 +48,7 @@ internal sealed class ExrHeader
 
     public float PixelAspectRatio { get; init; } = 1;
 
-    public ExrChromaticities? Chromaticities { get; init; }
+    public Chromaticities? Chromaticities { get; init; }
 
     public float? WhiteLuminance { get; init; }
 
@@ -113,7 +114,7 @@ internal sealed class ExrHeader
         int[]? display = null;
         var lineOrder = 0;
         var aspect = 1f;
-        ExrChromaticities? chromaticities = null;
+        Chromaticities? chromaticities = null;
         float? whiteLuminance = null;
         Span<byte> value = stackalloc byte[32];
         while (true)
@@ -154,7 +155,7 @@ internal sealed class ExrHeader
                     break;
                 case ("chromaticities", "chromaticities") when size == 32:
                     reader.Read(value);
-                    chromaticities = new ExrChromaticities(F(value, 0), F(value, 1), F(value, 2), F(value, 3), F(value, 4), F(value, 5), F(value, 6), F(value, 7));
+                    chromaticities = ColorSpaces.Chromaticities.FromXy(F(value, 0), F(value, 1), F(value, 2), F(value, 3), F(value, 4), F(value, 5), F(value, 6), F(value, 7));
                     break;
                 case ("whiteLuminance", "float") when size == 4:
                     whiteLuminance = BitConverter.UInt32BitsToSingle(reader.ReadU32LE());

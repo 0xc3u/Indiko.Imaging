@@ -125,8 +125,8 @@ internal static class ExrDecoder
     {
         Compression = header.Compression,
         LineOrder = header.LineOrder,
-        DataWindow = new Processing.Rectangle(header.DataXMin, header.DataYMin, header.DataWidth, header.DataHeight),
-        DisplayWindow = new Processing.Rectangle(header.DisplayXMin, header.DisplayYMin, header.DisplayWidth, header.DisplayHeight),
+        DataWindow = new Rectangle(header.DataXMin, header.DataYMin, header.DataWidth, header.DataHeight),
+        DisplayWindow = new Rectangle(header.DisplayXMin, header.DisplayYMin, header.DisplayWidth, header.DisplayHeight),
         PixelAspectRatio = header.PixelAspectRatio,
         Chromaticities = header.Chromaticities,
         WhiteLuminance = header.WhiteLuminance,

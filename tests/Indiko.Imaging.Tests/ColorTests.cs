@@ -250,8 +250,8 @@ public sealed class ColorTests
         var looks = new[]
         {
             Rgba(image.Derive(p => p.Kodachrome())),
-            Rgba(image.Derive(p => p.LomographMatrix())),
-            Rgba(image.Derive(p => p.PolaroidMatrix())),
+            Rgba(image.Derive(p => p.ColorMatrix(ColorMatrices.Lomograph))),
+            Rgba(image.Derive(p => p.ColorMatrix(ColorMatrices.Polaroid))),
             Rgba(image.Derive(p => p.Lomograph())),
             Rgba(image.Derive(p => p.Polaroid())),
         };

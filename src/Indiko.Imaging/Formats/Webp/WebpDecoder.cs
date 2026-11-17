@@ -258,7 +258,7 @@ public sealed class WebpDecoder
                             Duration = TimeSpan.FromMilliseconds(info.Duration),
                             BlendMode = info.Blend ? FrameBlendMode.Over : FrameBlendMode.Source,
                             Disposal = info.DisposeToBackground ? FrameDisposal.Background : FrameDisposal.None,
-                            EncodedBounds = new Processing.Rectangle(info.X, info.Y, info.Width, info.Height),
+                            EncodedBounds = new Rectangle(info.X, info.Y, info.Width, info.Height),
                         };
 
                         outputs.Add(new ImageFrame(canvas, frameMetadata));

@@ -21,7 +21,7 @@ public enum IconCompression
 
 /// <summary>
 /// Writes Windows icons. <see cref="ImageEncoder.Encode"/> writes one image, or one per size of
-/// <see cref="Sizes"/>; <see cref="Encode(IReadOnlyList{Image}, Stream)"/> writes several.
+/// <see cref="Sizes"/>; <see cref="Encode(IEnumerable{Image}, Stream)"/> writes several.
 /// </summary>
 /// <remarks>
 /// For an image read from an icon or cursor, settings not set explicitly follow its
@@ -56,11 +56,11 @@ public sealed class IconEncoder : ImageEncoder
     public ColorQuantizer? Quantizer { get; init; }
 
     /// <summary>Write each image of <paramref name="images"/> (its first frame) as one entry, in order.</summary>
-    public void Encode(IReadOnlyList<Image> images, Stream destination)
+    public void Encode(IEnumerable<Image> images, Stream destination)
     {
         ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(destination);
-        IconWriter.Write(destination, images, sizes: null, Compression, BitsPerPixel, Quantizer, cursor: false, default);
+        IconWriter.Write(destination, [.. images], sizes: null, Compression, BitsPerPixel, Quantizer, cursor: false, default);
     }
 
     /// <inheritdoc/>
@@ -100,11 +100,11 @@ public sealed class CursorEncoder : ImageEncoder
     public ColorQuantizer? Quantizer { get; init; }
 
     /// <summary>Write each image of <paramref name="images"/> as one entry, in order.</summary>
-    public void Encode(IReadOnlyList<Image> images, Stream destination)
+    public void Encode(IEnumerable<Image> images, Stream destination)
     {
         ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(destination);
-        IconWriter.Write(destination, images, sizes: null, Compression, BitsPerPixel, Quantizer, cursor: true, Hotspot);
+        IconWriter.Write(destination, [.. images], sizes: null, Compression, BitsPerPixel, Quantizer, cursor: true, Hotspot);
     }
 
     /// <inheritdoc/>
@@ -278,7 +278,7 @@ internal static class IconWriter
         {
             Size = new Size(width, height),
             Mode = pad ? FitMode.Pad : FitMode.Max,
-            Filter = Resampler.Lanczos3,
+            Resampler = Resampler.Lanczos3,
             PadColor = default,
         }));
     }

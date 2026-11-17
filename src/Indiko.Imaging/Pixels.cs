@@ -49,6 +49,30 @@ public record struct Rgba16(ushort R, ushort G, ushort B, ushort A) : IPixel
     public static PixelFormat Format => PixelFormat.Rgba16;
 }
 
+/// <summary>A 16-bit RGB pixel.</summary>
+[StructLayout(LayoutKind.Sequential, Pack = 2)]
+public record struct Rgb16(ushort R, ushort G, ushort B) : IPixel
+{
+    /// <inheritdoc/>
+    public static PixelFormat Format => PixelFormat.Rgb16;
+}
+
+/// <summary>A 16-bit grey pixel.</summary>
+[StructLayout(LayoutKind.Sequential, Pack = 2)]
+public record struct Gray16(ushort L) : IPixel
+{
+    /// <inheritdoc/>
+    public static PixelFormat Format => PixelFormat.Gray16;
+}
+
+/// <summary>A 16-bit grey and alpha pixel.</summary>
+[StructLayout(LayoutKind.Sequential, Pack = 2)]
+public record struct GrayAlpha16(ushort L, ushort A) : IPixel
+{
+    /// <inheritdoc/>
+    public static PixelFormat Format => PixelFormat.GrayAlpha16;
+}
+
 /// <summary>A float RGBA pixel, straight alpha.</summary>
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 public record struct RgbaF(float R, float G, float B, float A) : IPixel

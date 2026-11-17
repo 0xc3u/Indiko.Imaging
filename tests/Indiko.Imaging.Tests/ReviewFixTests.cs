@@ -99,4 +99,26 @@ public sealed class ReviewFixTests
             }
         }
     }
+
+    [Fact]
+    public void EveryPixelStructMatchesItsStorage()
+    {
+        Check<Rgba8>();
+        Check<Rgb8>();
+        Check<Gray8>();
+        Check<GrayAlpha8>();
+        Check<Rgba16>();
+        Check<Rgb16>();
+        Check<Gray16>();
+        Check<GrayAlpha16>();
+        Check<RgbaF>();
+
+        static void Check<T>()
+            where T : unmanaged, IPixel
+        {
+            Assert.Equal(T.Format.BytesPerPixel, System.Runtime.CompilerServices.Unsafe.SizeOf<T>());
+            using var image = Image.Create(3, 2, T.Format);
+            Assert.Equal(3, image.Frames.Root.GetRow<T>(1).Length);
+        }
+    }
 }

@@ -1,4 +1,5 @@
 using Indiko.Imaging.Formats;
+using Indiko.Imaging.Formats.Netpbm;
 using Indiko.Imaging.Memory;
 using Indiko.Imaging.Processing;
 
@@ -194,7 +195,7 @@ public sealed class IndikoRunner : ScenarioRunner
             {
                 // Decode straight to about the target size, fit it exactly, encode.
                 var options = new LoadOptions { TargetSize = new Size(800, 600) };
-                var fit = new ResizeOptions { Size = new Size(800, 600), Mode = FitMode.Max, Filter = Resampler.Lanczos3 };
+                var fit = new ResizeOptions { Size = new Size(800, 600), Mode = FitMode.Max, Resampler = Resampler.Lanczos3 };
                 var jpeg = new Formats.Jpeg.JpegEncoder { Quality = 85 };
                 _reusesOutput = true;
                 _run = () =>
@@ -223,9 +224,9 @@ public sealed class IndikoRunner : ScenarioRunner
             Quantizer = new Processing.Quantization.WuQuantizer
             {
                 MaxColors = int.Parse(colors, System.Globalization.CultureInfo.InvariantCulture),
-                Dithering = scenario.OptionalArg("dither") == "floyd-steinberg"
-                    ? Processing.Quantization.Dithering.FloydSteinberg
-                    : Processing.Quantization.Dithering.None,
+                Dither = scenario.OptionalArg("dither") == "floyd-steinberg"
+                    ? Processing.Quantization.Ditherer.FloydSteinberg
+                    : null,
             },
         },
         "png" => new Formats.Png.PngEncoder(),
@@ -254,12 +255,12 @@ public sealed class IndikoRunner : ScenarioRunner
                 "octree" => new Processing.Quantization.OctreeQuantizer
                 {
                     MaxColors = int.Parse(scenario.OptionalArg("colors") ?? "256", System.Globalization.CultureInfo.InvariantCulture),
-                    Dithering = GifDither(scenario),
+                    Dither = GifDither(scenario),
                 },
                 _ => new Processing.Quantization.WuQuantizer
                 {
                     MaxColors = int.Parse(scenario.OptionalArg("colors") ?? "256", System.Globalization.CultureInfo.InvariantCulture),
-                    Dithering = GifDither(scenario),
+                    Dither = GifDither(scenario),
                 },
             },
         },
@@ -278,10 +279,10 @@ public sealed class IndikoRunner : ScenarioRunner
         var f => throw new NotSupportedException(f),
     };
 
-    private static Processing.Quantization.Dithering GifDither(Scenario scenario) =>
+    private static Processing.Quantization.ErrorDiffusion? GifDither(Scenario scenario) =>
         scenario.OptionalArg("dither") is null or "floyd-steinberg"
-            ? Processing.Quantization.Dithering.FloydSteinberg
-            : Processing.Quantization.Dithering.None;
+            ? Processing.Quantization.Ditherer.FloydSteinberg
+            : null;
 
     private void SetupConvert(Scenario scenario, byte[] bytes)
     {
@@ -334,7 +335,7 @@ public sealed class IndikoRunner : ScenarioRunner
         "resize" => p => p.Resize(new ResizeOptions
         {
             Size = new Size(scenario.IntArg("width"), scenario.IntArg("height")),
-            Filter = scenario.Arg("filter") switch
+            Resampler = scenario.Arg("filter") switch
             {
                 "lanczos3" => Resampler.Lanczos3,
                 "bicubic" => Resampler.Bicubic,
@@ -357,7 +358,7 @@ public sealed class IndikoRunner : ScenarioRunner
         "sepia" => p => p.Sepia(),
         "saturate" => p => p.Saturate(scenario.FloatArg("amount")),
         "hue" => p => p.HueRotate(scenario.FloatArg("degrees")),
-        "color-matrix" => p => p.PolaroidMatrix(),
+        "color-matrix" => p => p.ColorMatrix(Processing.ColorMatrices.Polaroid),
         "vignette" => p => p.Vignette(),
         "glow" => p => p.Glow(),
         "pixelate" => p => p.Pixelate(scenario.IntArg("size")),

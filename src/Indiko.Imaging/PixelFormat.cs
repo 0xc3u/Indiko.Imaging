@@ -146,11 +146,20 @@ public readonly record struct PixelFormat
     /// <summary>16-bit RGB.</summary>
     public static PixelFormat Rgb16 { get; } = new(ColorModel.Rgb, ComponentType.U16);
 
+    /// <summary>16-bit RGBA, premultiplied alpha.</summary>
+    public static PixelFormat Rgba16Premultiplied { get; } = new(ColorModel.Rgba, ComponentType.U16, true);
+
     /// <summary>16-bit grey.</summary>
     public static PixelFormat Gray16 { get; } = new(ColorModel.Gray, ComponentType.U16);
 
-    /// <summary>Half-float RGBA.</summary>
+    /// <summary>16-bit grey and alpha.</summary>
+    public static PixelFormat GrayAlpha16 { get; } = new(ColorModel.GrayAlpha, ComponentType.U16);
+
+    /// <summary>Half-float RGBA, straight alpha.</summary>
     public static PixelFormat RgbaF16 { get; } = new(ColorModel.Rgba, ComponentType.F16);
+
+    /// <summary>Half-float RGBA, premultiplied alpha.</summary>
+    public static PixelFormat RgbaF16Premultiplied { get; } = new(ColorModel.Rgba, ComponentType.F16, true);
 
     /// <summary>Float RGBA, straight alpha.</summary>
     public static PixelFormat RgbaF32 { get; } = new(ColorModel.Rgba, ComponentType.F32);

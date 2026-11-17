@@ -273,7 +273,8 @@ public sealed class ExrEncoder : ImageEncoder
         {
             if (exr.Chromaticities is { } c)
             {
-                float[] values = [c.RedX, c.RedY, c.GreenX, c.GreenY, c.BlueX, c.BlueY, c.WhiteX, c.WhiteY];
+                var (p, w) = (c.Primaries, c.White);
+                float[] values = [(float)p.Red.X, (float)p.Red.Y, (float)p.Green.X, (float)p.Green.Y, (float)p.Blue.X, (float)p.Blue.Y, (float)w.X, (float)w.Y];
                 var bytes = new byte[32];
                 for (var i = 0; i < 8; i++)
                 {

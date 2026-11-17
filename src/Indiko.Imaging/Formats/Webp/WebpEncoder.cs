@@ -373,11 +373,11 @@ public sealed class WebpEncoder : ImageEncoder
             }
 
             // The changed rectangle, at an even offset.
-            Processing.Rectangle rect;
+            Rectangle rect;
             bool blend;
             if (f == 0)
             {
-                rect = new Processing.Rectangle(0, 0, width, height);
+                rect = new Rectangle(0, 0, width, height);
                 blend = false;
             }
             else
@@ -445,7 +445,7 @@ public sealed class WebpEncoder : ImageEncoder
     }
 
     /// <summary>The bounding box of the pixels that differ, its corner moved to even coordinates; at least one pixel.</summary>
-    private static Processing.Rectangle ChangedRectangle(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, int width, int height)
+    private static Rectangle ChangedRectangle(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, int width, int height)
     {
         int x0 = width, y0 = height, x1 = -1, y1 = -1;
         var a = MemoryMarshal.Cast<byte, uint>(before);
@@ -474,16 +474,16 @@ public sealed class WebpEncoder : ImageEncoder
 
         if (x1 < 0)
         {
-            return new Processing.Rectangle(0, 0, 1, 1);
+            return new Rectangle(0, 0, 1, 1);
         }
 
         x0 &= ~1;
         y0 &= ~1;
-        return new Processing.Rectangle(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        return new Rectangle(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
     }
 
     /// <summary>Blending reproduces the frame exactly when every pixel that changes becomes opaque.</summary>
-    private static bool CanBlend(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, int width, Processing.Rectangle rect)
+    private static bool CanBlend(ReadOnlySpan<byte> before, ReadOnlySpan<byte> after, int width, Rectangle rect)
     {
         for (var y = rect.Y; y < rect.Y + rect.Height; y++)
         {
@@ -501,7 +501,7 @@ public sealed class WebpEncoder : ImageEncoder
     }
 
     /// <summary>Whether a pixel inside <paramref name="rect"/> loses opacity from one frame to the next.</summary>
-    private static bool TurnsTransparent(ReadOnlySpan<byte> current, ReadOnlySpan<byte> next, int width, Processing.Rectangle rect)
+    private static bool TurnsTransparent(ReadOnlySpan<byte> current, ReadOnlySpan<byte> next, int width, Rectangle rect)
     {
         for (var y = rect.Y; y < rect.Y + rect.Height; y++)
         {

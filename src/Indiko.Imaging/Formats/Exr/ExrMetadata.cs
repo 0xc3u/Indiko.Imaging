@@ -1,3 +1,5 @@
+using Indiko.Imaging.ColorSpaces;
+
 namespace Indiko.Imaging.Formats.Exr;
 
 /// <summary>How the pixel data of an OpenEXR file is compressed (the <c>compression</c> attribute).</summary>
@@ -64,21 +66,6 @@ public enum ExrLineOrder : byte
 }
 
 /// <summary>
-/// CIE xy chromaticities of the RGB primaries and the white point (the <c>chromaticities</c>
-/// attribute). Without one, OpenEXR pixels are in BT.709 primaries with a D65 white.
-/// </summary>
-/// <param name="RedX">Red x.</param>
-/// <param name="RedY">Red y.</param>
-/// <param name="GreenX">Green x.</param>
-/// <param name="GreenY">Green y.</param>
-/// <param name="BlueX">Blue x.</param>
-/// <param name="BlueY">Blue y.</param>
-/// <param name="WhiteX">White point x.</param>
-/// <param name="WhiteY">White point y.</param>
-public readonly record struct ExrChromaticities(
-    float RedX, float RedY, float GreenX, float GreenY, float BlueX, float BlueY, float WhiteX, float WhiteY);
-
-/// <summary>
 /// What an OpenEXR file says about itself beyond the pixels. Read by the decoder; the encoder
 /// writes <see cref="Chromaticities"/> and <see cref="WhiteLuminance"/> back.
 /// </summary>
@@ -94,16 +81,19 @@ public sealed class ExrMetadata : IFormatMetadata
     public ExrLineOrder LineOrder { get; set; }
 
     /// <summary>The rectangle of pixels the file holds, in the file's own coordinates.</summary>
-    public Processing.Rectangle DataWindow { get; set; }
+    public Rectangle DataWindow { get; set; }
 
     /// <summary>The rectangle that makes up the picture; the decoded image covers exactly this.</summary>
-    public Processing.Rectangle DisplayWindow { get; set; }
+    public Rectangle DisplayWindow { get; set; }
 
     /// <summary>Width over height of one pixel, 1 for square pixels.</summary>
     public float PixelAspectRatio { get; set; } = 1;
 
-    /// <summary>The primaries and white point, if the file states them.</summary>
-    public ExrChromaticities? Chromaticities { get; set; }
+    /// <summary>
+    /// The primaries and white point (the <c>chromaticities</c> attribute), if the file states
+    /// them. Without one, OpenEXR pixels are in BT.709 primaries with a D65 white.
+    /// </summary>
+    public Chromaticities? Chromaticities { get; set; }
 
     /// <summary>The luminance in nits of RGB (1, 1, 1), if the file states it.</summary>
     public float? WhiteLuminance { get; set; }

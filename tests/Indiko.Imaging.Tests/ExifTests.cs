@@ -477,7 +477,9 @@ public sealed class ExifTests
     public void BlocksThatAreNotTiffOrTooLargeAreRefused()
     {
         Assert.Throws<InvalidImageContentException>(() => ExifProfile.Parse([1, 2, 3, 4, 5, 6, 7, 8, 9]));
-        Assert.Null(ExifProfile.TryParse([1, 2, 3]));
+        Assert.False(ExifProfile.TryParse([1, 2, 3], out var none));
+        Assert.Null(none);
+        Assert.False(IptcProfile.TryParse(new byte[] { 0x1C, 2, 5, 0x80, 0x10 }, out _, maxBytes: 4));
         Assert.Throws<InvalidImageContentException>(() => ExifProfile.Parse(HandBuilt(false), DecodeIntegrity.TolerateAncillary, maxBytes: 64));
     }
 

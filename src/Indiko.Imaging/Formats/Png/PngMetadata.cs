@@ -1,32 +1,7 @@
+using Indiko.Imaging.Icc;
+using Indiko.Imaging.ColorSpaces;
+
 namespace Indiko.Imaging.Formats.Png;
-
-/// <summary>The rendering intent of a PNG sRGB chunk (ICC intents).</summary>
-public enum PngRenderingIntent : byte
-{
-    /// <summary>Perceptual.</summary>
-    Perceptual = 0,
-
-    /// <summary>Relative colorimetric.</summary>
-    RelativeColorimetric = 1,
-
-    /// <summary>Saturation.</summary>
-    Saturation = 2,
-
-    /// <summary>Absolute colorimetric.</summary>
-    AbsoluteColorimetric = 3,
-}
-
-/// <summary>The chromaticities of a PNG cHRM chunk: CIE 1931 x and y of the white point and the primaries.</summary>
-/// <param name="WhiteX">White point x.</param>
-/// <param name="WhiteY">White point y.</param>
-/// <param name="RedX">Red x.</param>
-/// <param name="RedY">Red y.</param>
-/// <param name="GreenX">Green x.</param>
-/// <param name="GreenY">Green y.</param>
-/// <param name="BlueX">Blue x.</param>
-/// <param name="BlueY">Blue y.</param>
-public readonly record struct PngChromaticities(
-    double WhiteX, double WhiteY, double RedX, double RedY, double GreenX, double GreenY, double BlueX, double BlueY);
 
 /// <summary>Which PNG chunk holds a text entry.</summary>
 public enum PngTextKind
@@ -78,10 +53,10 @@ public sealed class PngMetadata : IFormatMetadata
     public double? Gamma { get; set; }
 
     /// <summary>The cHRM chunk, or null.</summary>
-    public PngChromaticities? Chromaticities { get; set; }
+    public Chromaticities? Chromaticities { get; set; }
 
     /// <summary>The sRGB chunk's rendering intent, or null when there is no sRGB chunk.</summary>
-    public PngRenderingIntent? SrgbIntent { get; set; }
+    public IccRenderingIntent? SrgbIntent { get; set; }
 
     /// <summary>For grey and RGB images, the colour tRNS makes transparent (as 8-bit or 16-bit samples), or null.</summary>
     public (ushort R, ushort G, ushort B)? TransparentColor { get; set; }

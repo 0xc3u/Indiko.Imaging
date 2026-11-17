@@ -4,6 +4,7 @@ using System.Text;
 using Indiko.Imaging.Benchmarks;
 using Indiko.Imaging.Formats;
 using Indiko.Imaging.Formats.Exr;
+using Indiko.Imaging.ColorSpaces;
 
 namespace Indiko.Imaging.Tests;
 
@@ -194,8 +195,8 @@ public sealed class ExrTests
         var exr = image.Metadata.GetFormatMetadata<ExrMetadata>()!;
         Assert.Equal(ExrCompression.None, exr.Compression);
         Assert.Equal(ExrLineOrder.IncreasingY, exr.LineOrder);
-        Assert.Equal(new Processing.Rectangle(0, 0, 5, 3), exr.DataWindow);
-        Assert.Equal(new ExrChromaticities(0.64f, 0.33f, 0.3f, 0.6f, 0.15f, 0.06f, 0.3127f, 0.329f), exr.Chromaticities);
+        Assert.Equal(new Rectangle(0, 0, 5, 3), exr.DataWindow);
+        Assert.Equal(Chromaticities.FromXy(0.64f, 0.33f, 0.3f, 0.6f, 0.15f, 0.06f, 0.3127f, 0.329f), exr.Chromaticities);
         Assert.Equal(80f, exr.WhiteLuminance);
         Assert.Equal(2f, exr.PixelAspectRatio);
         Assert.Equal(["B", "G", "R"], exr.Channels.Select(c => c.Name));
@@ -684,7 +685,7 @@ public sealed class ExrTests
     {
         using var source = Random(new PixelFormat(ColorModel.Gray, ComponentType.F16), 3, 2, 9);
         source.Metadata.Resolution = new Resolution(2, 3, ResolutionUnit.AspectRatio);
-        var chromaticities = new ExrChromaticities(0.7f, 0.3f, 0.2f, 0.8f, 0.1f, 0.05f, 0.32f, 0.33f);
+        var chromaticities = Chromaticities.FromXy(0.7f, 0.3f, 0.2f, 0.8f, 0.1f, 0.05f, 0.32f, 0.33f);
         source.Metadata.SetFormatMetadata(new ExrMetadata { Chromaticities = chromaticities, WhiteLuminance = 100 });
         using var stream = new MemoryStream();
         source.Save(stream, new ExrEncoder { Compression = ExrCompression.None });

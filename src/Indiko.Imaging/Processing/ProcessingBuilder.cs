@@ -41,8 +41,8 @@ public sealed partial class ProcessingBuilder
     public ProcessingBuilder ConvertTo(PixelFormat format) => Add(new ConvertStep(format));
 
     /// <summary>Resize to exactly <paramref name="width"/> × <paramref name="height"/> (one may be 0 to keep the aspect ratio).</summary>
-    public ProcessingBuilder Resize(int width, int height, Resampler? filter = null) =>
-        Resize(new ResizeOptions { Size = new Size(width, height), Filter = filter ?? Resampler.Bicubic });
+    public ProcessingBuilder Resize(int width, int height, Resampler? resampler = null) =>
+        Resize(new ResizeOptions { Size = new Size(width, height), Resampler = resampler ?? Resampler.Bicubic });
 
     /// <summary>Resize as <paramref name="options"/> describe.</summary>
     public ProcessingBuilder Resize(ResizeOptions options)
@@ -85,9 +85,6 @@ public sealed partial class ProcessingBuilder
         ArgumentNullException.ThrowIfNull(function);
         return Add(new RowFunctionStep(name, function));
     }
-
-    /// <summary>A custom colour matrix.</summary>
-    public ProcessingBuilder ColorMatrix(ColorMatrix matrix) => Add(new MatrixStep("ColorMatrix", matrix));
 
     /// <summary>Invert colour. <paramref name="amount"/> 1 inverts fully, 0 leaves the image unchanged.</summary>
     /// <param name="amount">1 inverts fully, 0 leaves the image unchanged.</param>

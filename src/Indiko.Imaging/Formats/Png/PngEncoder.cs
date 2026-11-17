@@ -127,7 +127,7 @@ public sealed class PngEncoder : ImageEncoder
     /// For animations: how many times to play; 0 loops forever. Null takes
     /// <see cref="ImageMetadata.LoopCount"/>, and loops forever when that is not set either.
     /// </summary>
-    public int? RepeatCount { get; init; }
+    public int? LoopCount { get; init; }
 
     /// <inheritdoc/>
     protected override void EncodeCore(Image image, Stream destination)
@@ -166,7 +166,7 @@ public sealed class PngEncoder : ImageEncoder
         {
             Span<byte> actl = stackalloc byte[8];
             BinaryPrimitives.WriteUInt32BigEndian(actl, (uint)image.Frames.Count);
-            BinaryPrimitives.WriteUInt32BigEndian(actl[4..], (uint)Math.Max(0, RepeatCount ?? image.Metadata.LoopCount ?? 0));
+            BinaryPrimitives.WriteUInt32BigEndian(actl[4..], (uint)Math.Max(0, LoopCount ?? image.Metadata.LoopCount ?? 0));
             output.Write(PngChunk.Actl, actl);
         }
 
@@ -507,7 +507,8 @@ public sealed class PngEncoder : ImageEncoder
         if (colorChunks && png?.Chromaticities is { } c)
         {
             Span<byte> chrm = stackalloc byte[32];
-            ReadOnlySpan<double> values = [c.WhiteX, c.WhiteY, c.RedX, c.RedY, c.GreenX, c.GreenY, c.BlueX, c.BlueY];
+            var (p, w) = (c.Primaries, c.White);
+            ReadOnlySpan<double> values = [w.X, w.Y, p.Red.X, p.Red.Y, p.Green.X, p.Green.Y, p.Blue.X, p.Blue.Y];
             for (var i = 0; i < 8; i++)
             {
                 BinaryPrimitives.WriteUInt32BigEndian(chrm[(i * 4)..], (uint)Math.Clamp(Math.Round(values[i] * 100000), 0, uint.MaxValue));

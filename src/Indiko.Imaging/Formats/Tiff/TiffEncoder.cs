@@ -67,7 +67,7 @@ public enum TiffPhotometric
 }
 
 /// <summary>
-/// Writes TIFF 6.0. Every frame of an image becomes a page; <see cref="EncodePages"/> writes
+/// Writes TIFF 6.0. Every frame of an image becomes a page; <see cref="Encode(IEnumerable{Image}, Stream)"/> writes
 /// images of different sizes as the pages of one file. Strips are compressed in parallel.
 /// </summary>
 /// <remarks>
@@ -122,17 +122,17 @@ public sealed class TiffEncoder : ImageEncoder
     public int RowsPerStrip { get; init; }
 
     /// <inheritdoc/>
-    protected override void EncodeCore(Image image, Stream destination) => EncodePages([image], destination);
+    protected override void EncodeCore(Image image, Stream destination) => Encode([image], destination);
 
     /// <summary>Write several images as the pages of one file: every frame of each, in order.</summary>
-    public void EncodePages(IEnumerable<Image> pages, Stream destination)
+    public void Encode(IEnumerable<Image> images, Stream destination)
     {
-        ArgumentNullException.ThrowIfNull(pages);
+        ArgumentNullException.ThrowIfNull(images);
         ArgumentNullException.ThrowIfNull(destination);
-        var list = pages.SelectMany(image => image.Frames.Select((frame, i) => (Image: image, Frame: frame, First: i == 0))).ToList();
+        var list = images.SelectMany(image => image.Frames.Select((frame, i) => (Image: image, Frame: frame, First: i == 0))).ToList();
         if (list.Count == 0)
         {
-            throw new ArgumentException("There are no pages to write.", nameof(pages));
+            throw new ArgumentException("There are no pages to write.", nameof(images));
         }
 
         destination.Write("II\x2A\0\x08\0\0\0"u8);

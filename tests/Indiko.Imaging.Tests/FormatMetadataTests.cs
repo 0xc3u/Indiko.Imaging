@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using Indiko.Imaging.Formats;
+using Indiko.Imaging.Formats.Netpbm;
 using Indiko.Imaging.Formats.Bmp;
 using Indiko.Imaging.Formats.Gif;
 using Indiko.Imaging.Formats.Icon;
@@ -10,6 +11,8 @@ using Indiko.Imaging.Formats.Tga;
 using Indiko.Imaging.Formats.Tiff;
 using Indiko.Imaging.Metadata;
 using Indiko.Imaging.Processing;
+using Indiko.Imaging.Icc;
+using Indiko.Imaging.ColorSpaces;
 
 namespace Indiko.Imaging.Tests;
 
@@ -110,8 +113,8 @@ public sealed class FormatMetadataTests
         var png = new PngMetadata
         {
             Gamma = 0.45455,
-            Chromaticities = new PngChromaticities(0.3127, 0.329, 0.64, 0.33, 0.3, 0.6, 0.15, 0.06),
-            SrgbIntent = PngRenderingIntent.RelativeColorimetric,
+            Chromaticities = Chromaticities.FromXy(0.64, 0.33, 0.3, 0.6, 0.15, 0.06, 0.3127, 0.329),
+            SrgbIntent = IccRenderingIntent.RelativeColorimetric,
             Interlaced = true,
             ColorType = PngColorType.Rgb,
         };
@@ -128,7 +131,7 @@ public sealed class FormatMetadataTests
         var back = read.Metadata.GetFormatMetadata<PngMetadata>()!;
         Assert.Equal(0.45455, back.Gamma);
         Assert.Equal(png.Chromaticities, back.Chromaticities);
-        Assert.Equal(PngRenderingIntent.RelativeColorimetric, back.SrgbIntent);
+        Assert.Equal(IccRenderingIntent.RelativeColorimetric, back.SrgbIntent);
         Assert.True(back.Interlaced);
         Assert.Equal(png.TextEntries, back.TextEntries);
         Assert.Equal(new Rgba8(10, 20, 30, 255), read.Metadata.BackgroundColor);
@@ -287,7 +290,7 @@ public sealed class FormatMetadataTests
 
         var meta = gif.Metadata.GetFormatMetadata<GifMetadata>()!;
         Assert.Equal(["made for a test"], meta.Comments);
-        Assert.Equal(GifColorTableMode.Global, meta.ColorTableMode);
+        Assert.Equal(ColorTableMode.Global, meta.ColorTableMode);
         Assert.Equal(ColorTableMode.Global, gif.Metadata.ColorTableMode);
         Assert.NotNull(gif.Metadata.Palette);
         Assert.Equal(Sixteen[1], gif.Metadata.BackgroundColor);
@@ -304,11 +307,11 @@ public sealed class FormatMetadataTests
         }
 
         Assert.Equal(["made for a test"], again.Metadata.GetFormatMetadata<GifMetadata>()!.Comments);
-        using var local = RoundTrip(gif, new GifEncoder { ColorTableMode = GifColorTableMode.Local });
-        Assert.Equal(GifColorTableMode.Local, local.Metadata.GetFormatMetadata<GifMetadata>()!.ColorTableMode);
+        using var local = RoundTrip(gif, new GifEncoder { ColorTableMode = ColorTableMode.Local });
+        Assert.Equal(ColorTableMode.Local, local.Metadata.GetFormatMetadata<GifMetadata>()!.ColorTableMode);
         Assert.NotNull(local.Frames[0].Metadata.Palette);
         using var stillLocal = RoundTrip(local, new GifEncoder());
-        Assert.Equal(GifColorTableMode.Local, stillLocal.Metadata.GetFormatMetadata<GifMetadata>()!.ColorTableMode);
+        Assert.Equal(ColorTableMode.Local, stillLocal.Metadata.GetFormatMetadata<GifMetadata>()!.ColorTableMode);
     }
 
     // ---------------------------------------------------------------- TIFF

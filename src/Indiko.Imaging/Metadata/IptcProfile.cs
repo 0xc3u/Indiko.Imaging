@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Unicode;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Indiko.Imaging.Metadata;
 
@@ -343,6 +344,24 @@ public sealed class IptcProfile
     {
         ArgumentNullException.ThrowIfNull(data);
         return Parse(data, DecodeIntegrity.TolerateAncillary);
+    }
+
+    /// <summary>Read IIM records without throwing, tolerating damage as <see cref="DecodeIntegrity.TolerateAncillary"/> does.</summary>
+    /// <param name="data">The records.</param>
+    /// <param name="profile">The profile, or null when the block cannot be read at all.</param>
+    /// <param name="maxBytes">The largest block accepted.</param>
+    public static bool TryParse(ReadOnlySpan<byte> data, [NotNullWhen(true)] out IptcProfile? profile, int maxBytes = int.MaxValue)
+    {
+        try
+        {
+            profile = Parse(data, DecodeIntegrity.TolerateAncillary, maxBytes);
+            return true;
+        }
+        catch (InvalidImageContentException)
+        {
+            profile = null;
+            return false;
+        }
     }
 
     /// <summary>Parse IIM records (IIM 4.2 section 1.5: tag marker 0x1C, record, dataset, length, data).</summary>

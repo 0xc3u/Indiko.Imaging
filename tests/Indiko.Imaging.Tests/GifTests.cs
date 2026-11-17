@@ -544,7 +544,7 @@ public sealed class GifTests
         return [.. set];
     }
 
-    private static GifEncoder Exact(Rgba8[] colors, GifColorTableMode mode = GifColorTableMode.Global, bool dedup = true, bool interlace = false) => new()
+    private static GifEncoder Exact(Rgba8[] colors, ColorTableMode mode = ColorTableMode.Global, bool dedup = true, bool interlace = false) => new()
     {
         Quantizer = new PaletteQuantizer(colors) { Dither = null, Matching = ColorMatching.Exact },
         ColorTableMode = mode,
@@ -571,7 +571,7 @@ public sealed class GifTests
     {
         var colors = Colors(count, count);
         using var source = PaletteImage(97, 61, colors, count);
-        foreach (var mode in new[] { GifColorTableMode.Global, GifColorTableMode.Local })
+        foreach (var mode in new[] { ColorTableMode.Global, ColorTableMode.Local })
         {
             using var decoded = Image.Load(Encode(source, Exact(colors, mode, interlace: interlace)));
             AssertSamePixels(source, decoded);
@@ -615,7 +615,7 @@ public sealed class GifTests
         {
             new GifEncoder(),
             new GifEncoder { Quantizer = new OctreeQuantizer { MaxColors = 16 } },
-            new GifEncoder { Quantizer = new WuQuantizer { Dither = null, MaxColors = 64 }, ColorTableMode = GifColorTableMode.Local },
+            new GifEncoder { Quantizer = new WuQuantizer { Dither = null, MaxColors = 64 }, ColorTableMode = ColorTableMode.Local },
         })
         {
             var file = Encode(source, encoder);
@@ -709,9 +709,9 @@ public sealed class GifTests
     }
 
     [Theory]
-    [InlineData(GifColorTableMode.Global)]
-    [InlineData(GifColorTableMode.Local)]
-    public void DeduplicationStoresOnlyWhatChanges(GifColorTableMode mode)
+    [InlineData(ColorTableMode.Global)]
+    [InlineData(ColorTableMode.Local)]
+    public void DeduplicationStoresOnlyWhatChanges(ColorTableMode mode)
     {
         // A noisy background; each frame moves a 6×5 block of one colour across it.
         var colors = Colors(32, 4);
@@ -754,10 +754,10 @@ public sealed class GifTests
     }
 
     [Theory]
-    [InlineData(GifColorTableMode.Global, true)]
-    [InlineData(GifColorTableMode.Local, true)]
-    [InlineData(GifColorTableMode.Global, false)]
-    public void PixelsTurningTransparentAreClearedByDisposal(GifColorTableMode mode, bool dedup)
+    [InlineData(ColorTableMode.Global, true)]
+    [InlineData(ColorTableMode.Local, true)]
+    [InlineData(ColorTableMode.Global, false)]
+    public void PixelsTurningTransparentAreClearedByDisposal(ColorTableMode mode, bool dedup)
     {
         // A shape that shrinks, grows and moves over a transparent screen.
         Rgba8[] colors = [new(0, 0, 0, 0), new(200, 10, 10, 255), new(10, 200, 10, 255), new(10, 10, 200, 255)];
@@ -792,7 +792,7 @@ public sealed class GifTests
         // The decoder's parallel paths and its single-threaded path agree.
         var colors = Colors(64, 12);
         using var source = PaletteImage(700, 500, colors, 12, frames: 3);
-        var file = Encode(source, Exact(colors, GifColorTableMode.Local));
+        var file = Encode(source, Exact(colors, ColorTableMode.Local));
         using var one = Image.Load(file, new LoadOptions { Configuration = new ImagingConfiguration { MaxDegreeOfParallelism = 1 } });
         using var many = Image.Load(file);
         AssertSamePixels(source, one);

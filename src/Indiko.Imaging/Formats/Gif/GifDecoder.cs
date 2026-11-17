@@ -82,7 +82,7 @@ internal sealed class GifDecoder
         }
 
         var local = frames.TrueForAll(f => f.LocalEntries > 0);
-        _gif.ColorTableMode = local ? GifColorTableMode.Local : GifColorTableMode.Global;
+        _gif.ColorTableMode = local ? ColorTableMode.Local : ColorTableMode.Global;
         _metadata.ColorTableMode = local ? ColorTableMode.Local : ColorTableMode.Global;
 
         if (width == 0 || height == 0)
@@ -155,7 +155,7 @@ internal sealed class GifDecoder
             },
             EncodedBounds = info.Left == 0 && info.Top == 0 && info.Width == width && info.Height == height
                 ? null
-                : new Processing.Rectangle(info.Left, info.Top, info.Width, info.Height),
+                : new Rectangle(info.Left, info.Top, info.Width, info.Height),
             Palette = info.LocalEntries > 0 ? ToRgba(info.Palette, info.LocalEntries, info.Transparent) : null,
         };
         metadata.SetFormatMetadata(new GifFrameMetadata

@@ -1,5 +1,6 @@
 using Indiko.Imaging.Benchmarks;
 using Indiko.Imaging.Formats;
+using Indiko.Imaging.Formats.Netpbm;
 
 namespace Indiko.Imaging.Tests;
 

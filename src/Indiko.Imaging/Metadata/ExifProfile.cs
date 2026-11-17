@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
 using Indiko.Imaging.Processing;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Indiko.Imaging.Metadata;
 
@@ -573,16 +574,21 @@ public sealed class ExifProfile
         return profile;
     }
 
-    /// <summary>Parse, returning null instead of throwing for a block that cannot be read at all.</summary>
-    public static ExifProfile? TryParse(ReadOnlySpan<byte> data, int maxBytes = int.MaxValue)
+    /// <summary>Read a block without throwing, tolerating damage as <see cref="DecodeIntegrity.TolerateAncillary"/> does.</summary>
+    /// <param name="data">The TIFF-structured block, from its byte-order mark.</param>
+    /// <param name="profile">The profile, or null when the block cannot be read at all.</param>
+    /// <param name="maxBytes">The largest block accepted.</param>
+    public static bool TryParse(ReadOnlySpan<byte> data, [NotNullWhen(true)] out ExifProfile? profile, int maxBytes = int.MaxValue)
     {
         try
         {
-            return Parse(data, DecodeIntegrity.TolerateAncillary, maxBytes);
+            profile = Parse(data, DecodeIntegrity.TolerateAncillary, maxBytes);
+            return true;
         }
         catch (InvalidImageContentException)
         {
-            return null;
+            profile = null;
+            return false;
         }
     }
 

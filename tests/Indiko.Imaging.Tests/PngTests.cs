@@ -86,7 +86,7 @@ public sealed class PngTests
         }
 
         using var image = Image.FromPixels(rgb, 64, 16, ExchangeFormat.Rgb8);
-        var png = Encode(image, new PngEncoder { ColorType = PngColorType.Palette, Quantizer = new WuQuantizer { Dithering = Dithering.None } });
+        var png = Encode(image, new PngEncoder { ColorType = PngColorType.Palette, Quantizer = new WuQuantizer { Dither = null } });
 
         Assert.Equal(expectedDepth, png[24]);
         using var decoded = Image.Load(png);
@@ -101,7 +101,7 @@ public sealed class PngTests
     public void TransparencyInAPaletteIsKept()
     {
         using var image = Image.FromPixels([255, 0, 0, 255, 0, 0, 0, 0, 0, 0, 255, 128, 255, 0, 0, 255], 4, 1, ExchangeFormat.Rgba8);
-        var png = Encode(image, new PngEncoder { ColorType = PngColorType.Palette, Quantizer = new WuQuantizer { Dithering = Dithering.None } });
+        var png = Encode(image, new PngEncoder { ColorType = PngColorType.Palette, Quantizer = new WuQuantizer { Dither = null } });
         using var decoded = Image.Load(png);
         var px = Pixels(decoded, ExchangeFormat.Rgba8);
 

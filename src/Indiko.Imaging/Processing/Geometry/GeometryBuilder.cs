@@ -53,10 +53,10 @@ public sealed partial class ProcessingBuilder
 
     /// <summary>
     /// Rotate clockwise by <paramref name="degrees"/>. Whole quarter turns take the exact path;
-    /// any other angle resamples with <paramref name="filter"/> (bicubic by default) onto a canvas
+    /// any other angle resamples with <paramref name="resampler"/> (bicubic by default) onto a canvas
     /// just large enough to hold the whole rotated picture, filled with <paramref name="background"/>.
     /// </summary>
-    public ProcessingBuilder Rotate(float degrees, Resampler? filter = null, RgbaF background = default)
+    public ProcessingBuilder Rotate(float degrees, Resampler? resampler = null, RgbaF background = default)
     {
         if (!float.IsFinite(degrees))
         {
@@ -75,7 +75,7 @@ public sealed partial class ProcessingBuilder
             $"Rotate({degrees})",
             size => Homography.Rotation(radians, size.Width / 2.0, size.Height / 2.0),
             null,
-            filter ?? Resampler.Bicubic,
+            resampler ?? Resampler.Bicubic,
             background));
     }
 
@@ -85,7 +85,7 @@ public sealed partial class ProcessingBuilder
     /// <see cref="AffineTransformBuilder.AppendSkewDegrees(float, float)"/>). The canvas grows to
     /// hold the whole result.
     /// </summary>
-    public ProcessingBuilder Skew(float degreesX, float degreesY, Resampler? filter = null, RgbaF background = default)
+    public ProcessingBuilder Skew(float degreesX, float degreesY, Resampler? resampler = null, RgbaF background = default)
     {
         if (!float.IsFinite(degreesX) || !float.IsFinite(degreesY) || Math.Abs(degreesX) >= 90 || Math.Abs(degreesY) >= 90)
         {
@@ -98,7 +98,7 @@ public sealed partial class ProcessingBuilder
             $"Skew({degreesX}, {degreesY})",
             size => Homography.Skew(ax, ay, size.Width / 2.0, size.Height / 2.0),
             null,
-            filter ?? Resampler.Bicubic,
+            resampler ?? Resampler.Bicubic,
             background));
     }
 
@@ -106,21 +106,21 @@ public sealed partial class ProcessingBuilder
     /// Map the picture through an affine transform onto a canvas just large enough to hold all of
     /// it. The builder is read now; later changes to it do not affect this step.
     /// </summary>
-    public ProcessingBuilder Transform(AffineTransformBuilder transform, Resampler? filter = null, RgbaF background = default)
+    public ProcessingBuilder Transform(AffineTransformBuilder transform, Resampler? resampler = null, RgbaF background = default)
     {
         ArgumentNullException.ThrowIfNull(transform);
-        return Add(new TransformStep("Transform(affine)", transform.Snapshot(), null, filter ?? Resampler.Bicubic, background));
+        return Add(new TransformStep("Transform(affine)", transform.Snapshot(), null, resampler ?? Resampler.Bicubic, background));
     }
 
     /// <summary>
     /// Map the picture through an affine transform straight onto a canvas of
     /// <paramref name="targetSize"/>: destination coordinates are those the transform produces.
     /// </summary>
-    public ProcessingBuilder Transform(AffineTransformBuilder transform, Size targetSize, Resampler? filter = null, RgbaF background = default)
+    public ProcessingBuilder Transform(AffineTransformBuilder transform, Size targetSize, Resampler? resampler = null, RgbaF background = default)
     {
         ArgumentNullException.ThrowIfNull(transform);
         CheckSize(targetSize);
-        return Add(new TransformStep("Transform(affine)", transform.Snapshot(), targetSize, filter ?? Resampler.Bicubic, background));
+        return Add(new TransformStep("Transform(affine)", transform.Snapshot(), targetSize, resampler ?? Resampler.Bicubic, background));
     }
 
     /// <summary>
@@ -128,21 +128,21 @@ public sealed partial class ProcessingBuilder
     /// of it. The builder is read now; later changes to it do not affect this step.
     /// </summary>
     /// <exception cref="InvalidOperationException">When run: the transform sends part of the picture to infinity.</exception>
-    public ProcessingBuilder Transform(ProjectiveTransformBuilder transform, Resampler? filter = null, RgbaF background = default)
+    public ProcessingBuilder Transform(ProjectiveTransformBuilder transform, Resampler? resampler = null, RgbaF background = default)
     {
         ArgumentNullException.ThrowIfNull(transform);
-        return Add(new TransformStep("Transform(projective)", transform.Snapshot(), null, filter ?? Resampler.Bicubic, background));
+        return Add(new TransformStep("Transform(projective)", transform.Snapshot(), null, resampler ?? Resampler.Bicubic, background));
     }
 
     /// <summary>
     /// Map the picture through a projective transform straight onto a canvas of
     /// <paramref name="targetSize"/>: destination coordinates are those the transform produces.
     /// </summary>
-    public ProcessingBuilder Transform(ProjectiveTransformBuilder transform, Size targetSize, Resampler? filter = null, RgbaF background = default)
+    public ProcessingBuilder Transform(ProjectiveTransformBuilder transform, Size targetSize, Resampler? resampler = null, RgbaF background = default)
     {
         ArgumentNullException.ThrowIfNull(transform);
         CheckSize(targetSize);
-        return Add(new TransformStep("Transform(projective)", transform.Snapshot(), targetSize, filter ?? Resampler.Bicubic, background));
+        return Add(new TransformStep("Transform(projective)", transform.Snapshot(), targetSize, resampler ?? Resampler.Bicubic, background));
     }
 
     /// <summary>

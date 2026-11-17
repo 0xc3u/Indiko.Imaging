@@ -163,6 +163,17 @@ public sealed partial class Image : IDisposable
         return Decode(source, options);
     }
 
+    /// <summary>Decode an image file asynchronously: the file is read with asynchronous I/O, then decoded.</summary>
+    public static async Task<Image> LoadAsync(string path, LoadOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        options ??= LoadOptions.Default;
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, options.Configuration.StreamBufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        await using (stream.ConfigureAwait(false))
+        {
+            return await LoadAsync(stream, options, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Read size, format and metadata without decoding pixels.</summary>
     public static ImageInfo Identify(ReadOnlyMemory<byte> data, LoadOptions? options = null)
     {

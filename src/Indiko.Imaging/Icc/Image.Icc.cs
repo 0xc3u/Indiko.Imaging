@@ -1,4 +1,5 @@
 using Indiko.Imaging.Icc;
+using Indiko.Imaging.Metadata;
 
 namespace Indiko.Imaging;
 
@@ -7,8 +8,7 @@ public sealed partial class Image
 {
     /// <summary>The embedded colour profile, parsed, or null when there is none.</summary>
     /// <exception cref="InvalidImageContentException">The profile cannot be read at all.</exception>
-    public IccProfile? GetColorProfile() =>
-        Metadata.Icc is { Length: > 0 } bytes ? IccProfile.Parse(bytes, DecodeIntegrity.TolerateAncillary) : null;
+    public IccProfile? GetColorProfile() => Metadata.GetIccProfile();
 
     /// <summary>
     /// Convert the pixels of every frame, in place, from the embedded profile (sRGB when there

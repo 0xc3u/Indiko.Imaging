@@ -7,19 +7,6 @@ using Indiko.Imaging.Processing.Quantization;
 
 namespace Indiko.Imaging.Formats.Gif;
 
-/// <summary>Where a GIF's colours are stored.</summary>
-public enum GifColorTableMode
-{
-    /// <summary>
-    /// One global colour table for every frame, chosen from all frames together (for long
-    /// animations, from an even selection of them). Smallest files.
-    /// </summary>
-    Global,
-
-    /// <summary>A local colour table per frame, chosen for that frame's pixels. Best colours per frame.</summary>
-    Local,
-}
-
 /// <summary>Writes GIF89a: still images and animations.</summary>
 /// <remarks>
 /// Pixels are reduced to at most 256 colours by <see cref="Quantizer"/>, which also carries the
@@ -38,7 +25,7 @@ public enum GifColorTableMode
 public sealed class GifEncoder : ImageEncoder
 {
     private readonly ColorQuantizer? _quantizer;
-    private readonly GifColorTableMode? _colorTableMode;
+    private readonly ColorTableMode? _colorTableMode;
     private readonly bool? _interlace;
 
     /// <inheritdoc/>
@@ -54,7 +41,7 @@ public sealed class GifEncoder : ImageEncoder
     private static readonly WuQuantizer DefaultQuantizer = new();
 
     /// <summary>One global colour table, or one per frame. Default: as the metadata says, otherwise global.</summary>
-    public GifColorTableMode ColorTableMode { get => _colorTableMode ?? GifColorTableMode.Global; init => _colorTableMode = value; }
+    public ColorTableMode ColorTableMode { get => _colorTableMode ?? ColorTableMode.Global; init => _colorTableMode = value; }
 
     /// <summary>
     /// Pixels with alpha below this become transparent, all others opaque: GIF has one
@@ -75,13 +62,13 @@ public sealed class GifEncoder : ImageEncoder
     public bool Interlace { get => _interlace ?? false; init => _interlace = value; }
 
     /// <summary>The settings in effect for one image: explicit ones, else the metadata's.</summary>
-    private sealed record Settings(ColorQuantizer Quantizer, GifColorTableMode ColorTableMode, bool Interlace);
+    private sealed record Settings(ColorQuantizer Quantizer, ColorTableMode ColorTableMode, bool Interlace);
 
     private Settings Resolve(Image image)
     {
         var metadata = image.Metadata;
         var gif = metadata.GetFormatMetadata<GifMetadata>();
-        var mode = _colorTableMode ?? gif?.ColorTableMode ?? (metadata.ColorTableMode == Imaging.ColorTableMode.Local ? GifColorTableMode.Local : GifColorTableMode.Global);
+        var mode = _colorTableMode ?? gif?.ColorTableMode ?? (metadata.ColorTableMode == ColorTableMode.Local ? ColorTableMode.Local : ColorTableMode.Global);
         var interlace = _interlace ?? image.Frames.Root.Metadata.GetFormatMetadata<GifFrameMetadata>()?.Interlaced ?? false;
         var quantizer = _quantizer
             ?? (metadata.Palette is { Length: > 0 and <= 256 } palette && EncodingDefaults.FitsPalette(image, palette)
@@ -142,7 +129,7 @@ public sealed class GifEncoder : ImageEncoder
         var palette = Quantizer.BuildPalette(pixels, configuration);
         var indexed = PaletteMapper.Map(pixels, palette, Quantizer.Dither, Quantizer.DitherStrength, TransparencyHandling.Keep, Quantizer.Matching, configuration);
         var table = new ColorTable(palette, -1);
-        var global = ColorTableMode == GifColorTableMode.Global;
+        var global = ColorTableMode == ColorTableMode.Global;
         WriteScreen(header, screen, global ? table : null, image);
         WriteMetadata(header, image, animated: false);
         destination.Write(header.GetBuffer(), 0, (int)header.Length);
@@ -387,7 +374,7 @@ public sealed class GifEncoder : ImageEncoder
             var pixels = _width * _height;
 
             ColorTable? global = null;
-            if (encoder.ColorTableMode == GifColorTableMode.Global)
+            if (encoder.ColorTableMode == ColorTableMode.Global)
             {
                 global = BuildGlobal(alpha, wantTransparent: animated && dedup);
             }

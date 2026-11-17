@@ -99,7 +99,7 @@ public sealed class ResizeTests
         // value 188 in sRGB, not the 128 a code-value average gives.
         using var checker = Image.FromPixels([0, 255, 255, 0], 2, 2, ExchangeFormat.Gray8);
         using var encoded = checker.Derive(p => p.Resize(1, 1, Resampler.Box));
-        using var linear = checker.Derive(p => p.Resize(new ResizeOptions { Size = new Size(1, 1), Filter = Resampler.Box, Linear = true }));
+        using var linear = checker.Derive(p => p.Resize(new ResizeOptions { Size = new Size(1, 1), Resampler = Resampler.Box, Linear = true }));
 
         var a = new byte[1];
         var b = new byte[1];

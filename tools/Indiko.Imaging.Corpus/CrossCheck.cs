@@ -68,7 +68,7 @@ internal static class CrossCheck
                 ("gif wu fs", new GifEncoder(), true),
                 ("gif octree", new GifEncoder { Quantizer = new Processing.Quantization.OctreeQuantizer() }, true),
                 ("gif no dither", new GifEncoder { Quantizer = new Processing.Quantization.WuQuantizer { Dither = null } }, true),
-                ("gif local table", new GifEncoder { ColorTableMode = GifColorTableMode.Local }, true),
+                ("gif local table", new GifEncoder { ColorTableMode = ColorTableMode.Local }, true),
                 ("gif interlaced", new GifEncoder { Interlace = true }, true),
                 ("tga 24", new TgaEncoder { BitsPerPixel = TgaBitsPerPixel.Bit24 }, true),
                 ("tga 32", new TgaEncoder { BitsPerPixel = TgaBitsPerPixel.Bit32 }, true),
@@ -156,10 +156,10 @@ internal static class CrossCheck
         var cases = new (string Source, string Label, GifEncoder Encoder)[]
         {
             ("anim-vga-20f.gif", "gif anim global", new GifEncoder()),
-            ("anim-vga-20f.gif", "gif anim local", new GifEncoder { ColorTableMode = GifColorTableMode.Local }),
+            ("anim-vga-20f.gif", "gif anim local", new GifEncoder { ColorTableMode = ColorTableMode.Local }),
             ("anim-vga-20f.gif", "gif anim no dedup", new GifEncoder { DeduplicateFrames = false }),
             ("overlay-vga-rgba.png", "gif transparency", new GifEncoder()),
-            ("overlay-vga-rgba.png", "gif transp. local", new GifEncoder { ColorTableMode = GifColorTableMode.Local }),
+            ("overlay-vga-rgba.png", "gif transp. local", new GifEncoder { ColorTableMode = ColorTableMode.Local }),
         };
 
         foreach (var (name, label, encoder) in cases)
@@ -245,7 +245,7 @@ internal static class CrossCheck
                 ("ico dib 24-bit", new IconEncoder { Sizes = [32], BitsPerPixel = 24 }, 0, false, MagickFormat.Ico),
                 ("ico dib 8-bit", new IconEncoder { Sizes = [32], BitsPerPixel = 8 }, 0, false, MagickFormat.Ico),
                 ("ico dib 4-bit", new IconEncoder { Sizes = [32], BitsPerPixel = 4 }, 0, false, MagickFormat.Ico),
-                ("cur dib 32", new CursorEncoder { Sizes = [32], Hotspot = new Processing.Point(5, 7) }, 0, false, MagickFormat.Cur),
+                ("cur dib 32", new CursorEncoder { Sizes = [32], Hotspot = new Point(5, 7) }, 0, false, MagickFormat.Cur),
             };
 
             foreach (var (label, encoder, tolerance, alphaOnOff, format) in variants)

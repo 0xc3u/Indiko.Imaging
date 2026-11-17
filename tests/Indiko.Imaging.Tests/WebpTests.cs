@@ -1054,7 +1054,7 @@ public sealed unsafe class WebpTests
             Assert.Equal(TimeSpan.FromMilliseconds(70), meta.Duration);
             Assert.Equal(secondBlends ? FrameBlendMode.Over : FrameBlendMode.Source, meta.BlendMode);
             Assert.Equal(secondDisposes ? FrameDisposal.Background : FrameDisposal.None, meta.Disposal);
-            Assert.Equal(new Processing.Rectangle(8, 6, 16, 12), meta.EncodedBounds);
+            Assert.Equal(new Rectangle(8, 6, 16, 12), meta.EncodedBounds);
             Assert.Equal(3, image.Metadata.LoopCount);
             Assert.Equal(new Rgba8(10, 20, 30, 255), image.Metadata.BackgroundColor);
         }

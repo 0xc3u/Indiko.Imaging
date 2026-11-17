@@ -130,9 +130,9 @@ internal sealed class RgbCodec : Codec<Rgb>
 {
     public override bool PerValueHub => true;
 
-    public override bool SameHub(in Rgb a, in Rgb b) => ReferenceEquals(a.Space, b.Space);
+    public override bool SameHub(in Rgb a, in Rgb b) => ReferenceEquals(a.WorkingSpace, b.WorkingSpace);
 
-    public override Hub SourceHub(in Rgb value, ColorSpaceConverter converter) => Hub.Rgb(value.Space);
+    public override Hub SourceHub(in Rgb value, ColorSpaceConverter converter) => Hub.Rgb(value.WorkingSpace);
 
     public override Hub TargetHub(ColorSpaceConverter converter) => Hub.Rgb(converter.WorkingSpace);
 
@@ -149,7 +149,7 @@ internal sealed class RgbCodec : Codec<Rgb>
 
     public override void Encode(Span<float> x, Span<float> y, Span<float> z, Span<Rgb> destination, in Hub hub, ColorSpaceConverter converter, bool linear)
     {
-        var space = hub.Space;
+        var space = hub.Space ?? RgbWorkingSpace.Srgb;
         for (var i = 0; i < x.Length; i++)
         {
             destination[i] = new Rgb(x[i], y[i], z[i], space);

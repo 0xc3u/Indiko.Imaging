@@ -15,6 +15,29 @@ All notable changes to this project are documented here. The format follows
   16-bit intermediate of the reference decoder, so reconstruction matches a decoder for every
   coefficient, not only for the ones the encoder produces today.
 
+### Changed (API review, breaking)
+- `Point`, `Rectangle` and `ExifOrientation` moved from `Indiko.Imaging.Processing` to
+  `Indiko.Imaging`, beside `Size`. Netpbm's public types moved to `Indiko.Imaging.Formats.Netpbm`.
+- One type per concept: `GifColorTableMode` is `ColorTableMode`; `PngRenderingIntent` is
+  `IccRenderingIntent`; `PngChromaticities` and `ExrChromaticities` are
+  `ColorSpaces.Chromaticities` (primaries and white point, `Chromaticities.FromXy`).
+- One name per concept: `PngEncoder.RepeatCount` is `LoopCount`; the resampling filter is
+  `Resampler` everywhere (`ResizeOptions.Resampler`, `TransformStep.Resampler`, parameters named
+  `resampler`); writing several images is `Encode(IEnumerable<Image>, Stream)` on the TIFF, ICO
+  and CUR encoders (was `TiffEncoder.EncodePages`, and `IReadOnlyList` for icons).
+- `ExifProfile.TryParse` follows the `bool TryParse(…, out profile)` pattern of
+  `IccProfile.TryParse`; `IptcProfile.TryParse` is new.
+- Removed duplicates: `Rgb.Space` (`Rgb.WorkingSpace` is never null), the `Dithering` enum and
+  `ColorQuantizer.Dithering` (set `Dither`), `ProcessingBuilder.LomographMatrix` and
+  `PolaroidMatrix` (use `ColorMatrix(ColorMatrices.Lomograph)`); `ColorMatrix` takes an optional
+  area like every other step.
+
+### Added (API review)
+- `Image.LoadAsync(string path)`.
+- `MetadataExtensions.GetIccProfile` and `SetIccProfile`, beside the EXIF, IPTC and XMP views.
+- `PixelFormat.GrayAlpha16`, `Rgba16Premultiplied`, `RgbaF16Premultiplied`; pixel structs
+  `Rgb16`, `Gray16`, `GrayAlpha16`.
+
 ### Changed (speed gate for M3–M5)
 - `DrawImage` into a new image copies and blends in one pass, streaming the untouched rows past
   the cache.

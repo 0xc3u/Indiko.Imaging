@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using Indiko.Imaging.Formats.Png;
+using Indiko.Imaging.Icc;
+using Indiko.Imaging.ColorSpaces;
 
 namespace Indiko.Imaging.Formats;
 
@@ -184,10 +186,10 @@ internal sealed class PngFormat : ImageFormat
                         c[i] = BinaryPrimitives.ReadUInt32BigEndian(data[(i * 4)..]) / 100000.0;
                     }
 
-                    FormatMetadata(metadata).Chromaticities = new PngChromaticities(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
+                    FormatMetadata(metadata).Chromaticities = Chromaticities.FromXy(c[2], c[3], c[4], c[5], c[6], c[7], c[0], c[1]);
                     break;
                 case PngChunk.Srgb when data.Length == 1 && data[0] <= 3:
-                    FormatMetadata(metadata).SrgbIntent = (PngRenderingIntent)data[0];
+                    FormatMetadata(metadata).SrgbIntent = (IccRenderingIntent)data[0];
                     break;
                 case PngChunk.Cicp when data.Length == 4:
                     metadata.Cicp = new Cicp(data[0], data[1], data[2], data[3] != 0);

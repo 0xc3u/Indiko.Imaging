@@ -56,16 +56,6 @@ public enum Anchor
     BottomRight,
 }
 
-/// <summary>An axis-aligned rectangle in pixels.</summary>
-public readonly record struct Rectangle(int X, int Y, int Width, int Height)
-{
-    /// <summary>The right edge, exclusive.</summary>
-    public int Right => X + Width;
-
-    /// <summary>The bottom edge, exclusive.</summary>
-    public int Bottom => Y + Height;
-}
-
 /// <summary>Everything a resize can be told.</summary>
 public sealed record ResizeOptions
 {
@@ -88,7 +78,7 @@ public sealed record ResizeOptions
     public Rectangle? TargetRectangle { get; init; }
 
     /// <summary>The reconstruction filter.</summary>
-    public Resampler Filter { get; init; } = Resampler.Bicubic;
+    public Resampler Resampler { get; init; } = Resampler.Bicubic;
 
     /// <summary>
     /// Resample in linear light. Averages light correctly, which keeps fine bright detail from
@@ -116,5 +106,5 @@ public sealed class ResizeStep : ProcessingStep
     public ResizeOptions Options { get; }
 
     /// <inheritdoc/>
-    public override string ToString() => $"Resize({Options.Size}, {Options.Mode}, {Options.Filter})";
+    public override string ToString() => $"Resize({Options.Size}, {Options.Mode}, {Options.Resampler})";
 }

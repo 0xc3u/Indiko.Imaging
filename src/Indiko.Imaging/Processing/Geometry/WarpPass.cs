@@ -19,7 +19,7 @@ public sealed class TransformStep : PassStep
         Name = name;
         _forward = forward;
         TargetSize = targetSize;
-        Filter = filter;
+        Resampler = filter;
         Background = background;
     }
 
@@ -33,15 +33,15 @@ public sealed class TransformStep : PassStep
     public Size? TargetSize { get; }
 
     /// <summary>The reconstruction filter.</summary>
-    public Resampler Filter { get; }
+    public Resampler Resampler { get; }
 
     /// <summary>The colour of the canvas where no part of the picture lands.</summary>
     public RgbaF Background { get; }
 
-    internal override Pass Build() => new WarpPass(_forward, TargetSize, Filter, Background);
+    internal override Pass Build() => new WarpPass(_forward, TargetSize, Resampler, Background);
 
     /// <inheritdoc/>
-    public override string ToString() => $"{Name} ({Filter.Name})";
+    public override string ToString() => $"{Name} ({Resampler.Name})";
 }
 
 /// <summary>

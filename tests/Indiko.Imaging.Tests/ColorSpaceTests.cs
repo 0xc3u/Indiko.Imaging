@@ -512,7 +512,7 @@ public sealed class ColorSpaceTests(ITestOutputHelper output)
             : 500;
 
     private static bool Near(Rgb a, Rgb b, float tolerance) =>
-        ReferenceEquals(a.Space, b.Space)
+        ReferenceEquals(a.WorkingSpace, b.WorkingSpace)
         && Math.Abs(a.R - b.R) <= tolerance && Math.Abs(a.G - b.G) <= tolerance && Math.Abs(a.B - b.B) <= tolerance;
 
     private static float[] Components<T>(T value) => value switch
@@ -583,7 +583,7 @@ public sealed class ColorSpaceTests(ITestOutputHelper output)
         Converter.Convert<Rgb, Rgb>(backA, back);
         for (var i = 0; i < srgb.Length; i++)
         {
-            Assert.Same(b, inB[i].Space);
+            Assert.Same(b, inB[i].WorkingSpace);
             Assert.True(Near(srgb[i], back[i], 2e-3f), $"{a} -> {b}: {srgb[i]} came back as {back[i]} via {inB[i]}");
         }
 

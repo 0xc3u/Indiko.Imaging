@@ -1,3 +1,5 @@
+using Indiko.Imaging.Icc;
+
 namespace Indiko.Imaging.Metadata;
 
 /// <summary>
@@ -10,7 +12,7 @@ public static class MetadataExtensions
     public static ExifProfile? GetExifProfile(this ImageMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
-        return metadata.Exif is { } exif ? ExifProfile.TryParse(exif) : null;
+        return metadata.Exif is { } exif && ExifProfile.TryParse(exif, out var profile) ? profile : null;
     }
 
     /// <summary>Replace the EXIF block with <paramref name="profile"/>'s bytes; null or an empty profile removes it.</summary>
@@ -32,6 +34,24 @@ public static class MetadataExtensions
     {
         ArgumentNullException.ThrowIfNull(metadata);
         metadata.Iptc = profile is null || profile.DataSets.Count == 0 ? null : profile.ToBytes();
+    }
+
+    /// <summary>The ICC profile parsed, or null when there is none. Damaged tags are skipped.</summary>
+    /// <exception cref="InvalidImageContentException">The profile cannot be read at all.</exception>
+    public static IccProfile? GetIccProfile(this ImageMetadata metadata)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        return metadata.Icc is { Length: > 0 } icc ? IccProfile.Parse(icc, DecodeIntegrity.TolerateAncillary) : null;
+    }
+
+    /// <summary>
+    /// Replace the ICC profile with <paramref name="profile"/>'s bytes; null removes it. The pixels
+    /// are not converted: see <see cref="Image.ConvertColorProfile"/> for that.
+    /// </summary>
+    public static void SetIccProfile(this ImageMetadata metadata, IccProfile? profile)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        metadata.Icc = profile?.ToBytes();
     }
 
     /// <summary>The XMP packet, or null.</summary>

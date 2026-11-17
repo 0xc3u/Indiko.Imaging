@@ -82,6 +82,8 @@ public sealed class CoreInteropTests
         {
             await image.SaveAsync(path, TestContext.Current.CancellationToken);
             Assert.Equal(sync.ToArray(), await File.ReadAllBytesAsync(path, TestContext.Current.CancellationToken));
+            using var back = await Image.LoadAsync(path, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Equal(Rgba(image), Rgba(back));
         }
         finally
         {

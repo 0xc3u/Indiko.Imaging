@@ -133,7 +133,7 @@ public sealed class FrameMetadata
     /// canvas or the image was made in memory. Decoded frames are always full canvases; this records
     /// how they were encoded.
     /// </summary>
-    public Processing.Rectangle? EncodedBounds { get; set; }
+    public Rectangle? EncodedBounds { get; set; }
 
     /// <summary>The frame's own palette when the file stored one (a local colour table), or null.</summary>
     public Rgba8[]? Palette { get; set; }
@@ -189,10 +189,13 @@ public enum FrameDisposal : byte
 /// <summary>Whether an animation's colours come from one table or a table per frame.</summary>
 public enum ColorTableMode : byte
 {
-    /// <summary>One table for all frames.</summary>
+    /// <summary>
+    /// One table for every frame, chosen from all frames together (for long animations, from an
+    /// even selection of them). Smallest files.
+    /// </summary>
     Global,
 
-    /// <summary>A table per frame.</summary>
+    /// <summary>A table per frame, chosen for that frame's pixels. Best colours per frame.</summary>
     Local,
 }
 

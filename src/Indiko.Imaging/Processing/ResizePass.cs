@@ -26,7 +26,7 @@ internal sealed class ResizePass(ResizeOptions options) : Pass
         try
         {
             FillPadding(context, destination, layout);
-            if (options.Filter.IsNearest)
+            if (options.Resampler.IsNearest)
             {
                 Nearest(context, source, destination, layout);
             }
@@ -117,8 +117,8 @@ internal sealed class ResizePass(ResizeOptions options) : Pass
     {
         var format = source.Format;
         var content = layout.Content;
-        var horizontal = Kernel.Build(options.Filter, layout.SourceX, layout.SourceWidth, source.Width, content.Width);
-        var vertical = Kernel.Build(options.Filter, layout.SourceY, layout.SourceHeight, source.Height, content.Height);
+        var horizontal = Kernel.Build(options.Resampler, layout.SourceX, layout.SourceWidth, source.Width, content.Width);
+        var vertical = Kernel.Build(options.Resampler, layout.SourceY, layout.SourceHeight, source.Height, content.Height);
         var light = new LightTransfer(options.Linear);
         var premultiply = options.PremultiplyAlpha && format.HasAlpha;
         var codec = PixelConverter.CodecFor(format);

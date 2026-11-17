@@ -1134,9 +1134,9 @@ public sealed class TiffTests
         // Two strips, each a complete lossless WebP file of its rows (compression 50001).
         using var source = Photo(40, 32);
         using var top = source.Clone();
-        top.Apply(p => p.Crop(new Processing.Rectangle(0, 0, 40, 16)));
+        top.Apply(p => p.Crop(new Rectangle(0, 0, 40, 16)));
         using var bottom = source.Clone();
-        bottom.Apply(p => p.Crop(new Processing.Rectangle(0, 16, 40, 16)));
+        bottom.Apply(p => p.Crop(new Rectangle(0, 16, 40, 16)));
         byte[] Webp(Image strip)
         {
             using var stream = new MemoryStream();
@@ -1422,7 +1422,7 @@ public sealed class TiffTests
 
         using var small = Noise(3, 5, PixelFormat.Gray16, 2);
         using var stream = new MemoryStream();
-        new TiffEncoder { Compression = TiffCompression.Deflate }.EncodePages([image, small], stream);
+        new TiffEncoder { Compression = TiffCompression.Deflate }.Encode([image, small], stream);
         using var file = TiffFile.Open(stream.ToArray());
         Assert.Equal(3, file.PageCount);
         Assert.Equal(TiffPageKind.DocumentPage, file.GetPageKind(2));

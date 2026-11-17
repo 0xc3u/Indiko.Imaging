@@ -15,8 +15,8 @@ public interface IColorValue
 /// <param name="R">Red, encoded.</param>
 /// <param name="G">Green, encoded.</param>
 /// <param name="B">Blue, encoded.</param>
-/// <param name="WorkingSpace">The working space; null means sRGB.</param>
-public readonly record struct Rgb(float R, float G, float B, RgbWorkingSpace? WorkingSpace) : IColorValue
+/// <param name="WorkingSpace">The working space.</param>
+public readonly record struct Rgb(float R, float G, float B, RgbWorkingSpace WorkingSpace) : IColorValue
 {
     /// <summary>An sRGB colour.</summary>
     public Rgb(float r, float g, float b)
@@ -24,8 +24,8 @@ public readonly record struct Rgb(float R, float G, float B, RgbWorkingSpace? Wo
     {
     }
 
-    /// <summary>The working space, sRGB when none was given.</summary>
-    public RgbWorkingSpace Space => WorkingSpace ?? RgbWorkingSpace.Srgb;
+    /// <summary>The working space; sRGB for a default value.</summary>
+    public RgbWorkingSpace WorkingSpace { get => field ?? RgbWorkingSpace.Srgb; init => field = value; } = WorkingSpace;
 }
 
 /// <summary>CIE 1931 XYZ tristimulus values, scaled so that the reference white has Y = 1.</summary>
@@ -195,3 +195,16 @@ public readonly record struct Chromaticity(double X, double Y)
 /// <param name="Green">The green primary.</param>
 /// <param name="Blue">The blue primary.</param>
 public readonly record struct RgbPrimaries(Chromaticity Red, Chromaticity Green, Chromaticity Blue);
+
+/// <summary>
+/// The chromaticities of a set of RGB primaries and their white point, as image files state them
+/// (PNG cHRM, OpenEXR chromaticities).
+/// </summary>
+/// <param name="Primaries">The red, green and blue primaries.</param>
+/// <param name="White">The white point.</param>
+public readonly record struct Chromaticities(RgbPrimaries Primaries, Chromaticity White)
+{
+    /// <summary>The chromaticities from eight coordinates in the order red, green, blue, white.</summary>
+    public static Chromaticities FromXy(double redX, double redY, double greenX, double greenY, double blueX, double blueY, double whiteX, double whiteY) =>
+        new(new RgbPrimaries(new(redX, redY), new(greenX, greenY), new(blueX, blueY)), new(whiteX, whiteY));
+}
