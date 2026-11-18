@@ -49,6 +49,14 @@ All notable changes to this project are documented here. The format follows
 - Tests for every exchange format in and out, for eighteen more vectorised pairs against the
   general path, and for NaN written to 8 bits.
 
+### Added (packaging)
+- Version 1.0.0-preview.1, a package README for nuget.org, release notes linked, deterministic
+  CI builds with Source Link, and a package icon in the INDIKO style.
+- The public API is held to a reviewed list by a test.
+- A Native AOT sample that round-trips an image through every encoder and decoder; CI publishes
+  and runs it on Linux (x64 and ARM64) and Windows.
+- CI builds and tests on ARM64 Linux and Windows besides x64 and macOS, and packs the library.
+
 ### Changed (one implementation per concept)
 - EXIF blocks, the orientation tag and TIFF files are read by one TIFF structure reader. A
   damaged EXIF directory that declares more entries than it holds keeps the ones that fit, and

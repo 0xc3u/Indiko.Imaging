@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Proves that the library survives trimming and Native AOT: published with PublishAot, every
+    trim and AOT warning is an error (TreatWarningsAsErrors), and running the result round-trips
+    an image through every codec. CI publishes and runs it on each platform.
+
+      dotnet publish samples/Indiko.Imaging.AotSample -c Release
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Indiko.Imaging\Indiko.Imaging.csproj" />
+  </ItemGroup>
+
+</Project>

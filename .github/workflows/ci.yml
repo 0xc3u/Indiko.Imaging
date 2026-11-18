@@ -18,7 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # x64 and ARM64 (macos-latest is ARM64): the SIMD paths differ (SSE/AVX against AdvSimd), and
+        # every one of them must give the same results as the scalar code.
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, windows-11-arm, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +35,47 @@ jobs:
       # xunit v3 runs on Microsoft.Testing.Platform: run the test project directly.
       - name: Test
         run: dotnet run -c Release --no-build --project tests/Indiko.Imaging.Tests
+
+  native-aot:
+    name: Native AOT (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Trim and AOT warnings are errors (TreatWarningsAsErrors), so publishing proves the
+      # analysis is clean; running the result proves every codec works compiled ahead of time.
+      - name: Publish
+        run: dotnet publish samples/Indiko.Imaging.AotSample -c Release -o aot
+
+      - name: Run
+        shell: bash
+        run: ./aot/Indiko.Imaging.AotSample
+
+  pack:
+    name: Pack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Pack
+        run: dotnet pack src/Indiko.Imaging -c Release -o packages
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: packages
+          path: packages/
 
   # Speed is not gated here: shared runners are too noisy for a 2 % rule, and the baseline
   # is machine-specific. The gate runs on a dedicated machine (see docs/PERFORMANCE.md).

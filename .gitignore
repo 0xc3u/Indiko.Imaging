@@ -405,3 +405,6 @@ bench/corpus/
 BenchmarkDotNet.Artifacts/
 bench/results/
 *.log
+
+# Written by PublicApiTests when the public API differs from PublicApi.txt.
+*.received.txt

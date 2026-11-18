@@ -56,6 +56,11 @@ that makes a supported scenario more than 2 % slower than the baseline does not 
 - The shipping libraries must remain trimming- and AOT-compatible. No reflection, no `dynamic`,
   no runtime code generation.
 - Public API needs XML documentation.
+- The public API is listed in `tests/Indiko.Imaging.Tests/PublicApi.txt`, and `PublicApiTests`
+  fails on any difference. A change to the API updates the list in the same commit, so the
+  review sees it; the test writes the current surface to `PublicApi.received.txt` to copy over.
+- `samples/Indiko.Imaging.AotSample` is published with Native AOT and run on CI. A trim or AOT
+  warning fails the build.
 - Tests use xunit v3. Every decoder needs conformance tests against reference output. Every
   operation needs tests that pin its result, not just that it runs.
 

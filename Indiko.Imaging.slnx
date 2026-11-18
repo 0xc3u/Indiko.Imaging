@@ -9,6 +9,9 @@
     <Project Path="bench/Indiko.Imaging.Benchmarks.Catalog/Indiko.Imaging.Benchmarks.Catalog.csproj" />
     <Project Path="bench/Indiko.Imaging.Benchmarks/Indiko.Imaging.Benchmarks.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Indiko.Imaging.AotSample/Indiko.Imaging.AotSample.csproj" />
+  </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/Indiko.Imaging.Corpus/Indiko.Imaging.Corpus.csproj" />
   </Folder>
