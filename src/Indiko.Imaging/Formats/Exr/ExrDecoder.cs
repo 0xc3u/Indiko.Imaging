@@ -175,7 +175,7 @@ internal static class ExrDecoder
             && header.DataYMin <= header.DisplayYMin && header.DataYMax >= header.DisplayYMax;
         var clear = !covers || layout.HasMissingChannels || tolerant;
         var configuration = options.Configuration;
-        var pixels = PixelBuffer.Allocate(configuration.Allocator, width, height, layout.Format, clear, configuration.PreferContiguousBuffers);
+        var pixels = PixelBudget.AllocateSingle(options, width, height, layout.Format, clear);
         try
         {
             var context = new Context(header, layout, pixels, data, offsets, (int)maxLine);

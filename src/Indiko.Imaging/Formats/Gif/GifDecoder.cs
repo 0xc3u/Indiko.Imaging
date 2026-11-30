@@ -16,12 +16,14 @@ internal sealed class GifDecoder
     private const uint Black = 0xFF000000;
 
     private readonly LoadOptions _options;
+    private readonly PixelBudget _budget;
     private readonly ImageMetadata _metadata = new();
     private readonly GifMetadata _gif = new();
 
     private GifDecoder(LoadOptions options)
     {
         _options = options;
+        _budget = new PixelBudget(options);
     }
 
     /// <summary>What the file says about one image: placement, colours, and where its data is.</summary>
@@ -291,6 +293,13 @@ internal sealed class GifDecoder
                 DelayCentiseconds = delay,
             };
             offset += 9;
+
+            // The frame's own indices are decoded at its declared size, which may exceed the screen.
+            if ((long)frame.Width * frame.Height > _options.MaxPixels)
+            {
+                throw new InvalidImageContentException($"A GIF frame of {frame.Width}×{frame.Height} pixels is larger than LoadOptions.MaxPixels allows.");
+            }
+
             if ((descriptor[8] & 0x80) != 0)
             {
                 frame.Palette = ReadPalette(file, ref offset, descriptor[8] & 7);
@@ -629,8 +638,6 @@ internal sealed class GifDecoder
     /// </summary>
     private PixelBuffer DrawFrame(PixelBuffer? previous, FrameInfo? previousInfo, ref uint[]? saved, FrameInfo info, byte[] indices, Func<int, int> available, bool parallel, int width, int height)
     {
-        var configuration = _options.Configuration;
-
         // The frame's part of the canvas.
         var x0 = Math.Min(info.Left, width);
         var y0 = Math.Min(info.Top, height);
@@ -640,7 +647,7 @@ internal sealed class GifDecoder
         // A first frame that covers the screen opaquely is not cleared first; what it leaves
         // undrawn (damaged data) is cleared row by row instead.
         var covers = previous is null && x0 == 0 && y0 == 0 && x1 == width && y1 == height && info.Transparent < 0;
-        var output = PixelBuffer.Allocate(configuration.Allocator, width, height, PixelFormat.Rgba8, clear: previous is null && !covers, configuration.PreferContiguousBuffers);
+        var output = _budget.Allocate(width, height, PixelFormat.Rgba8, clear: previous is null && !covers);
 
         // The previous frame's disposal, as a rectangle to clear or restore.
         int px0 = 0, py0 = 0, px1 = 0, py1 = 0, pw = 0;
@@ -711,7 +718,7 @@ internal sealed class GifDecoder
 
         if (parallel)
         {
-            new Processing.PassContext(configuration).ForBands(height, bytesPerRow, Rows);
+            new Processing.PassContext(_options.Configuration).ForBands(height, bytesPerRow, Rows);
         }
         else
         {

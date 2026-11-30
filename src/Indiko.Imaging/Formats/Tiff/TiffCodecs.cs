@@ -377,10 +377,10 @@ internal static class TiffBits
     }
 
     /// <summary>Inflate a zlib stream into <paramref name="output"/>; returns the bytes written.</summary>
-    /// <exception cref="InvalidDataException">The stream is damaged and <paramref name="strict"/>; otherwise what came out before the damage is kept.</exception>
+    /// <exception cref="InvalidImageContentException">The stream is damaged and <paramref name="strict"/>; otherwise what came out before the damage is kept.</exception>
     public static int Inflate(ReadOnlyMemory<byte> input, Span<byte> output, bool strict)
     {
         var total = Zlib.Inflate(input, output, out var damaged);
-        return damaged && strict ? throw new InvalidDataException("The Deflate stream is damaged.") : total;
+        return damaged && strict ? throw new InvalidImageContentException("A TIFF Deflate stream is damaged.") : total;
     }
 }

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Feeds damaged and hostile input to every reader in the library and holds it to its contract:
+    an input is either read or rejected with an ImagingException, within a time and memory budget.
+    Commands: run, replay, minimize, seeds. See docs/FUZZING.md.
+
+    The seeds are written by the library's own encoders from pictures drawn in code, so they carry
+    no third-party content.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Indiko.Imaging\Indiko.Imaging.csproj" />
+  </ItemGroup>
+
+</Project>

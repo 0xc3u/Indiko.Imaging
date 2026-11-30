@@ -33,6 +33,18 @@ internal static class TgaDecoder
         }
 
         var configuration = options.Configuration;
+        new PixelBudget(options).Claim(header.Width, header.Height, header.Format);
+
+        // The data says whether it can fill the image before anything is allocated: raw pixels
+        // have a fixed size, and a run-length packet of 1 + pixel bytes covers at most 128 pixels.
+        var available = Math.Max(0, span.Length - header.DataOffset);
+        var pixelCount = (long)header.Width * header.Height;
+        var possible = header.RunLength ? available / (1L + header.BytesPerPixel) * 128 : available / Math.Max(1, header.BytesPerPixel);
+        if (possible < pixelCount && integrity != DecodeIntegrity.TolerateImageData)
+        {
+            throw new InvalidImageContentException($"The TGA data cannot hold {header.Width}×{header.Height} pixels.");
+        }
+
         var pixels = PixelBuffer.Allocate(configuration.Allocator, header.Width, header.Height, header.Format, clear: false, configuration.PreferContiguousBuffers);
         try
         {

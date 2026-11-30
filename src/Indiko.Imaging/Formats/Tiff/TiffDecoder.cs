@@ -296,7 +296,7 @@ internal static class TiffDecoder
         }
 
         var tolerant = options.Integrity == DecodeIntegrity.TolerateImageData;
-        var pixels = PixelBuffer.Allocate(configuration.Allocator, page.Width, page.Height, page.Storage, clear: tolerant, configuration.PreferContiguousBuffers);
+        var pixels = PixelBudget.AllocateSingle(options, page.Width, page.Height, page.Storage, clear: tolerant);
         try
         {
             var job = new PageJob(reader, page, data, options, pixels, cmykProfile);

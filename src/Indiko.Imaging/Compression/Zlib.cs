@@ -50,7 +50,7 @@ internal static class Zlib
                 total += n;
             }
         }
-        catch (InvalidDataException)
+        catch (Exception e) when (IsDamage(e))
         {
             damaged = true;
         }
@@ -66,18 +66,32 @@ internal static class Zlib
         using var output = new MemoryStream();
         var buffer = new byte[16 * 1024];
         int n;
-        while ((n = zlib.Read(buffer)) > 0)
+        try
         {
-            if (output.Length + n > limit)
+            while ((n = zlib.Read(buffer)) > 0)
             {
-                throw new InvalidDataException($"A zlib stream inflates beyond the limit of {limit} bytes.");
-            }
+                if (output.Length + n > limit)
+                {
+                    throw new InvalidDataException($"A zlib stream inflates beyond the limit of {limit} bytes.");
+                }
 
-            output.Write(buffer, 0, n);
+                output.Write(buffer, 0, n);
+            }
+        }
+        catch (IOException e)
+        {
+            throw new InvalidDataException("A zlib stream is damaged.", e);
         }
 
         return output.ToArray();
     }
+
+    /// <summary>
+    /// Whether <paramref name="e"/> is how the runtime's inflater reports damaged input: mostly
+    /// <see cref="InvalidDataException"/>, but some damage surfaces as its internal ZLibException,
+    /// an <see cref="IOException"/>. The input is always in memory, so no other I/O can fail.
+    /// </summary>
+    public static bool IsDamage(Exception e) => e is InvalidDataException or IOException;
 
     /// <summary>A read-only stream over memory, without copying it.</summary>
     private sealed class ReadOnlyMemoryStream(ReadOnlyMemory<byte> memory) : Stream

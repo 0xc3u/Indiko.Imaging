@@ -60,11 +60,16 @@ public sealed class IconFile : IDisposable
         options ??= LoadOptions.Default;
         var directory = IconDirectory.Read(data.Span, options.Integrity);
         var entries = new List<IconEntry>(directory.Entries.Count);
+
+        // Every entry is decoded and kept, so they share one limit.
+        var budget = new PixelBudget(options);
         try
         {
             foreach (var entry in directory.Entries)
             {
-                entries.Add(new IconEntry(IconDirectory.DecodeEntry(data, entry, options), entry.BitsPerPixel, entry.IsPng, entry.Hotspot));
+                var image = IconDirectory.DecodeEntry(data, entry, budget.Remaining);
+                budget.Add(image.Width, image.Height);
+                entries.Add(new IconEntry(image, entry.BitsPerPixel, entry.IsPng, entry.Hotspot));
             }
         }
         catch

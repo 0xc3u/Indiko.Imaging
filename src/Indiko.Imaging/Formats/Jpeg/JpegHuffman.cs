@@ -56,6 +56,11 @@ internal sealed class HuffmanDecodeTable
             ValueOffset[length] = k - code;
             for (var i = 0; i < n; i++, k++, code++)
             {
+                if (code >= 1 << length)
+                {
+                    throw new InvalidImageContentException("A JPEG Huffman table is over-subscribed.");
+                }
+
                 if (length <= LookupBits)
                 {
                     // Every prefix that starts with this code maps to it.

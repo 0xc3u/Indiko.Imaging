@@ -49,6 +49,21 @@ internal sealed class NetpbmFormat : ImageFormat
         var header = ReadHeader(reader);
         var configuration = options.Configuration;
         var format = header.StorageFormat;
+        new PixelBudget(options).Claim(header.Width, header.Height, format);
+
+        // The data says whether it can fill the image before anything is allocated: a binary row
+        // has a fixed size, and a plain value takes at least one character.
+        var available = source.GetAllMemory().Length - reader.Position;
+        var rowValues = (long)header.Width * header.Channels;
+        var rowBytes = header.Plain ? rowValues
+            : header.Kind == Kind.Bitmap ? (header.Width + 7L) / 8
+            : rowValues * (header.MaxValue > 255 ? 2 : 1);
+        var needed = rowBytes * header.Height;
+        if (available < needed && (header.Plain || options.Integrity != DecodeIntegrity.TolerateImageData))
+        {
+            throw new InvalidImageContentException($"The Netpbm data holds {available} bytes; {header.Width}×{header.Height} pixels need {needed}.");
+        }
+
         var pixels = PixelBuffer.Allocate(configuration.Allocator, header.Width, header.Height, format, clear: false, configuration.PreferContiguousBuffers);
         try
         {

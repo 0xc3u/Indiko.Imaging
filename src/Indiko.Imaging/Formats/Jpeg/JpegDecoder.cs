@@ -174,6 +174,11 @@ internal sealed class JpegDecoder
             throw new InvalidImageContentException("The JPEG has more than one frame header.");
         }
 
+        if (body.Length < 6)
+        {
+            throw new InvalidImageContentException("The JPEG frame header is truncated.");
+        }
+
         _precision = body[0];
         _height = BinaryPrimitives.ReadUInt16BigEndian(body[1..]);
         _width = BinaryPrimitives.ReadUInt16BigEndian(body[3..]);
@@ -187,6 +192,9 @@ internal sealed class JpegDecoder
         {
             throw new InvalidImageContentException($"The JPEG frame header is invalid: {_width}×{_height}, {count} components.");
         }
+
+        // The coefficients are held at full size whatever the output size, from the next lines on.
+        new PixelBudget(_options).Claim(_width, _height, PixelFormat.Rgb8);
 
         _progressive = progressive;
         _components = new JpegComponent[count];
@@ -329,6 +337,11 @@ internal sealed class JpegDecoder
         {
             var id = header[1 + i * 2];
             var tables = header[2 + i * 2];
+            if (tables >> 4 > 3 || (tables & 15) > 3)
+            {
+                throw new InvalidImageContentException("A JPEG scan refers to a Huffman table that cannot exist.");
+            }
+
             var component = Array.Find(_components, c => c.Id == id)
                 ?? throw new InvalidImageContentException($"A JPEG scan refers to unknown component {id}.");
             component.DcTable = _dc[tables >> 4];
@@ -362,9 +375,13 @@ internal sealed class JpegDecoder
                 DecodeInterleaved(ref reader, scan, ss, se, ah, al);
             }
         }
-        catch (IndexOutOfRangeException) when (_options.Integrity == DecodeIntegrity.TolerateImageData)
+        catch (IndexOutOfRangeException e)
         {
-            // Corrupt entropy data that runs off a table: keep what was decoded.
+            // Corrupt entropy data that runs off a table: keep what was decoded, if allowed.
+            if (_options.Integrity != DecodeIntegrity.TolerateImageData)
+            {
+                throw new InvalidImageContentException("The JPEG entropy-coded data is damaged.", e);
+            }
         }
 
         // Continue at the marker that ended the scan.

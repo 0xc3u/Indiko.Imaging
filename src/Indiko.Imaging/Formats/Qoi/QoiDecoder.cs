@@ -70,7 +70,17 @@ internal static class QoiDecoder
         var limit = marked ? data.Length - Qoi.EndMarker.Length : data.Length;
         var configuration = options.Configuration;
         var rgba = channels == 4;
-        var pixels = PixelBuffer.Allocate(configuration.Allocator, (int)width, (int)height, rgba ? PixelFormat.Rgba8 : PixelFormat.Rgb8, clear: false, configuration.PreferContiguousBuffers);
+        var storage = rgba ? PixelFormat.Rgba8 : PixelFormat.Rgb8;
+        new PixelBudget(options).Claim(width, height, storage);
+
+        // One byte of QOI holds at most 62 pixels (a run): data that cannot fill the image is
+        // known to be short before anything is allocated.
+        if ((long)width * height > 62L * Math.Max(0, limit - Qoi.HeaderSize) && integrity != DecodeIntegrity.TolerateImageData)
+        {
+            throw new InvalidImageContentException($"The QOI data cannot hold {width}×{height} pixels.");
+        }
+
+        var pixels = PixelBuffer.Allocate(configuration.Allocator, (int)width, (int)height, storage, clear: false, configuration.PreferContiguousBuffers);
         try
         {
             var rows = rgba

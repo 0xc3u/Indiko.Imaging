@@ -96,7 +96,9 @@ public sealed class WebpDecoder
     private static PixelBuffer DecodeFrame(byte[] bytes, int baseOffset, WebpFrameInfo frame, PixelFormat format, LoadOptions options, int threads)
     {
         var configuration = options.Configuration;
-        var pixels = PixelBuffer.Allocate(configuration.Allocator, frame.Width, frame.Height, format, clear: false, configuration.PreferContiguousBuffers);
+
+        // A still's one frame, or an animation frame's temporary: each held to the limit on its own.
+        var pixels = PixelBudget.AllocateSingle(options, frame.Width, frame.Height, format, clear: false);
         try
         {
             if (frame.Lossless)
@@ -185,6 +187,7 @@ public sealed class WebpDecoder
         var threads = Math.Max(1, configuration.MaxDegreeOfParallelism);
         var fill = background == WebpBackground.AnimationColor ? ToRgba(container.Background) : default;
         var outputs = new List<ImageFrame>(frames.Count);
+        var budget = new PixelBudget(options);
         PixelBuffer? previous = null;
         WebpFrameInfo? previousInfo = null;
         try
@@ -229,7 +232,7 @@ public sealed class WebpDecoder
                     for (var i = 0; i < count; i++)
                     {
                         var info = frames[batchStart + i];
-                        var canvas = PixelBuffer.Allocate(configuration.Allocator, width, height, PixelFormat.Rgba8, clear: false, configuration.PreferContiguousBuffers);
+                        var canvas = budget.Allocate(width, height, PixelFormat.Rgba8, clear: false);
                         var covers = !info.Blend && info.X == 0 && info.Y == 0 && info.Width >= width && info.Height >= height;
                         if (covers)
                         {

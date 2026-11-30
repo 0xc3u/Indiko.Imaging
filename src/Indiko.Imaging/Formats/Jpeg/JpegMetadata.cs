@@ -144,12 +144,14 @@ internal sealed class JpegMetadataReader(LoadOptions options)
         _jpeg.Progressive = marker is 0xC2 or 0xCA;
         _jpeg.Arithmetic = marker >= 0xC9;
         _jpeg.Precision = body[0];
-        _components = body[5];
-        if (body.Length < 6 + _components * 3)
+        // A later frame header replaces an earlier one entirely, or not at all.
+        var components = body[5];
+        if (body.Length < 6 + components * 3)
         {
             return;
         }
 
+        _components = components;
         _sampling = new int[_components * 2];
         for (var i = 0; i < _components; i++)
         {

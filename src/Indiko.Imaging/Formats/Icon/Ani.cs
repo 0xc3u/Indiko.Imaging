@@ -31,7 +31,10 @@ internal sealed class AniStructure
     /// <summary>The frame index of every step, in play order.</summary>
     public int[] StepFrames()
     {
-        var steps = Steps > 0 ? Steps : Icons.Count;
+        // The header's count is only a claim: a step is a sequence entry, or without a sequence a
+        // frame, so there are never more steps than those.
+        var available = Sequence?.Length ?? Icons.Count;
+        var steps = Steps > 0 ? Math.Min(Steps, available) : Icons.Count;
         var result = new int[steps];
         for (var i = 0; i < steps; i++)
         {
@@ -150,6 +153,7 @@ internal static class AniDecoder
         var count = Math.Max(1, Math.Min(steps.Length, options.MaxFrames));
         var decoded = new Dictionary<int, Image>();
         var frames = new List<ImageFrame>(count);
+        var budget = new PixelBudget(options);
         try
         {
             int width = 0, height = 0;
@@ -163,8 +167,9 @@ internal static class AniDecoder
 
                 if (!decoded.TryGetValue(index, out var icon))
                 {
-                    icon = IconDirectory.DecodeLargest(ani.Icons[index], options);
+                    icon = IconDirectory.DecodeLargest(ani.Icons[index], budget.Remaining);
                     decoded[index] = icon;
+                    budget.Add(icon.Width, icon.Height);
                 }
 
                 if (s == 0)
@@ -172,7 +177,7 @@ internal static class AniDecoder
                     (width, height) = (icon.Width, icon.Height);
                 }
 
-                var pixels = Place(icon.Frames.Root.Pixels, width, height, options.Configuration);
+                var pixels = Place(icon.Frames.Root.Pixels, width, height, budget);
                 var duration = TimeSpan.FromTicks(ani.Jiffies(s) * TimeSpan.TicksPerSecond / 60);
                 frames.Add(new ImageFrame(pixels, new FrameMetadata { Duration = duration }));
             }
@@ -197,10 +202,10 @@ internal static class AniDecoder
         return new Image(options.Configuration, frames);
     }
 
-    private static PixelBuffer Place(PixelBuffer source, int width, int height, ImagingConfiguration configuration)
+    private static PixelBuffer Place(PixelBuffer source, int width, int height, PixelBudget budget)
     {
         var same = source.Width == width && source.Height == height;
-        var target = PixelBuffer.Allocate(configuration.Allocator, width, height, PixelFormat.Rgba8, clear: !same, configuration.PreferContiguousBuffers);
+        var target = budget.Allocate(width, height, PixelFormat.Rgba8, clear: !same);
         var rows = Math.Min(height, source.Height);
         var bytes = Math.Min(width, source.Width) * 4;
         for (var y = 0; y < rows; y++)

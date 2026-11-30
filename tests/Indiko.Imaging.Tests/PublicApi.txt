@@ -1589,6 +1589,7 @@ Indiko.Imaging.LoadOptions :: bool Equals(Indiko.Imaging.LoadOptions other)
 Indiko.Imaging.LoadOptions :: bool SkipMetadata { get; init; }
 Indiko.Imaging.LoadOptions :: int MaxAncillaryBytes { get; init; }
 Indiko.Imaging.LoadOptions :: int MaxFrames { get; init; }
+Indiko.Imaging.LoadOptions :: long MaxPixels { get; init; }
 Indiko.Imaging.LoadOptions :: override bool Equals(object obj)
 Indiko.Imaging.LoadOptions :: override int GetHashCode()
 Indiko.Imaging.LoadOptions :: override string ToString()

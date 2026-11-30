@@ -11,6 +11,7 @@ namespace Indiko.Imaging.Formats.Png;
 internal sealed class PngDecoder
 {
     private readonly LoadOptions _options;
+    private readonly PixelBudget _budget;
     private readonly ImageFormat _format;
     private PngHeader _header;
     private byte[]? _palette; // RGBA per entry
@@ -22,6 +23,7 @@ internal sealed class PngDecoder
     private PngDecoder(LoadOptions options, ImageFormat format)
     {
         _options = options;
+        _budget = new PixelBudget(options);
         _format = format;
     }
 
@@ -202,7 +204,7 @@ internal sealed class PngDecoder
 
         var storage = StorageFormat();
         var configuration = _options.Configuration;
-        var root = PixelBuffer.Allocate(configuration.Allocator, _header.Width, _header.Height, storage, clear: false, configuration.PreferContiguousBuffers);
+        var root = _budget.Allocate(_header.Width, _header.Height, storage, clear: false);
         try
         {
             DecodeImage(idat, _header.Width, _header.Height, root, 0, 0, blend: false);
@@ -216,7 +218,15 @@ internal sealed class PngDecoder
         var image = new Image(configuration, [new ImageFrame(root)], _metadata);
         if (animated && frames.Count > 0 && _options.MaxFrames > 1)
         {
-            ComposeAnimation(image, frames, defaultIsFrame);
+            try
+            {
+                ComposeAnimation(image, frames, defaultIsFrame);
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
         }
 
         return image;
@@ -522,7 +532,7 @@ internal sealed class PngDecoder
         {
             return inflater.ReadAtLeast(row, row.Length, throwOnEndOfStream: false) == row.Length;
         }
-        catch (InvalidDataException)
+        catch (Exception e) when (Compression.Zlib.IsDamage(e))
         {
             return false;
         }
@@ -697,7 +707,17 @@ internal sealed class PngDecoder
 
         // Work in RGBA throughout; the root frame converts once.
         var rootRgba = image.Format == canvasFormat ? null : image.ConvertTo(canvasFormat);
-        var canvas = PixelBuffer.Allocate(configuration.Allocator, width, height, canvasFormat, clear: true);
+        PixelBuffer canvas;
+        try
+        {
+            canvas = PixelBuffer.Allocate(configuration.Allocator, width, height, canvasFormat, clear: true);
+        }
+        catch
+        {
+            rootRgba?.Dispose();
+            throw;
+        }
+
         var outputs = new List<(PixelBuffer Pixels, AnimationFrame Frame)>();
         try
         {
@@ -731,6 +751,7 @@ internal sealed class PngDecoder
                     DecodeIntoCanvas(frame, canvas, canvasFormat);
                 }
 
+                _budget.Claim(width, height, canvasFormat);
                 var copy = canvas.Clone(configuration.Allocator);
                 outputs.Add((copy, frame));
 

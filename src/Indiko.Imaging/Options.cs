@@ -87,4 +87,12 @@ public sealed record LoadOptions
 
     /// <summary>The largest ancillary block a decoder accepts before treating it as damage, in bytes.</summary>
     public int MaxAncillaryBytes { get; init; } = 64 * 1024 * 1024;
+
+    /// <summary>
+    /// The most pixels one decode may produce, summed over its frames. A file that declares more
+    /// is rejected with <see cref="InvalidImageContentException"/> before any pixel memory is
+    /// allocated: a header is only a claim, and a few hostile bytes can otherwise ask for
+    /// gigabytes. The default, 2^28, is one frame of 16384 × 16384; raise it for larger images.
+    /// </summary>
+    public long MaxPixels { get; init; } = 1L << 28;
 }

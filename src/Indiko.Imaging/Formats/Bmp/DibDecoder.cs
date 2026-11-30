@@ -160,6 +160,14 @@ internal static class DibDecoder
 
         var rgba = icon || header.HasAlpha;
         var format = rgba ? PixelFormat.Rgba8 : PixelFormat.Rgb8;
+        new PixelBudget(options).Claim(header.Width, header.Height, format);
+
+        // Uncompressed data says how many rows it holds before anything is allocated.
+        if (options.Integrity != DecodeIntegrity.TolerateImageData && AvailableRows(pixelData.Length, header) is var available && available < header.Height)
+        {
+            throw new InvalidImageContentException($"The bitmap data ends at row {available} of {header.Height}.");
+        }
+
         var pixels = PixelBuffer.Allocate(configuration.Allocator, header.Width, header.Height, format, clear: false, configuration.PreferContiguousBuffers);
         try
         {
@@ -175,13 +183,24 @@ internal static class DibDecoder
         return pixels;
     }
 
+    /// <summary>How many whole rows of uncompressed pixels <paramref name="length"/> bytes hold; the last row needs no padding.</summary>
+    private static int AvailableRows(int length, in DibHeader header)
+    {
+        if (header.Stride <= 0)
+        {
+            throw new InvalidImageContentException($"An uncompressed bitmap of {header.BitsPerPixel} bits per pixel is invalid.");
+        }
+
+        var used = (((long)header.Width * header.BitsPerPixel) + 7) / 8;
+        return length < used ? 0 : (int)Math.Min(header.Height, ((length - used) / header.Stride) + 1);
+    }
+
     private static void DecodeUncompressed(ReadOnlyMemory<byte> data, DibHeader header, PixelBuffer pixels, DibRowDecoder rows, LoadOptions options)
     {
         var width = header.Width;
         var height = header.Height;
         var stride = header.Stride;
-        var used = (((long)width * header.BitsPerPixel) + 7) / 8;
-        var available = data.Length < used ? 0 : (int)Math.Min(height, ((data.Length - used) / stride) + 1);
+        var available = AvailableRows(data.Length, header);
         if (available < height && options.Integrity != DecodeIntegrity.TolerateImageData)
         {
             throw new InvalidImageContentException($"The bitmap data ends at row {available} of {height}.");
@@ -286,6 +305,7 @@ internal static class DibRle
     {
         var width = header.Width;
         var height = header.Height;
+        new PixelBudget(options).Claim(width, height, PixelFormat.Rgba8);
         var work = new uint[(long)width * height];
         var skip = skipped switch
         {

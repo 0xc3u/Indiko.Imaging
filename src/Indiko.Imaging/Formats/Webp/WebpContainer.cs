@@ -107,7 +107,8 @@ internal sealed class WebpContainer
         WebpFrameInfo? still = null;
         var stillAlphaOffset = -1;
         var stillAlphaLength = 0;
-        while (offset + 8 <= end)
+        // Not offset + 8 <= end: Next saturates at int.MaxValue, and the sum would wrap.
+        while (end - offset >= 8)
         {
             var id = BinaryPrimitives.ReadUInt32BigEndian(file[offset..]);
             var size = BinaryPrimitives.ReadUInt32LittleEndian(file[(offset + 4)..]);
@@ -341,7 +342,8 @@ internal sealed class WebpContainer
         var offset = start + 16;
         var end = start + length;
         WebpFrameInfo? bitstream = null;
-        while (offset + 8 <= end)
+        // Not offset + 8 <= end: Next saturates at int.MaxValue, and the sum would wrap.
+        while (end - offset >= 8)
         {
             var id = BinaryPrimitives.ReadUInt32BigEndian(file[offset..]);
             var size = BinaryPrimitives.ReadUInt32LittleEndian(file[(offset + 4)..]);

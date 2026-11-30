@@ -465,8 +465,21 @@ internal sealed class TiffIfd(TiffReader reader, long offset, TiffEntry[] entrie
         TiffType.Long8 or TiffType.Ifd8 => (long)Math.Min(Reader.U64(b), long.MaxValue),
         TiffType.SLong8 => (long)Reader.U64(b),
         TiffType.Rational => Reader.U32(b[4..]) is var d and not 0 ? Reader.U32(b) / d : 0,
-        TiffType.Float => (long)BitConverter.Int32BitsToSingle((int)Reader.U32(b)),
-        TiffType.Double => (long)BitConverter.Int64BitsToDouble((long)Reader.U64(b)),
-        _ => Reader.U32(b),
+        TiffType.SRational => (int)Reader.U32(b[4..]) is var d and not 0 and not -1 ? (int)Reader.U32(b) / d : 0,
+        TiffType.Float => Saturate(BitConverter.Int32BitsToSingle((int)Reader.U32(b))),
+        TiffType.Double => Saturate(BitConverter.Int64BitsToDouble((long)Reader.U64(b))),
+        TiffType.Long or TiffType.Ifd => Reader.U32(b),
+
+        // An unknown type is one byte per value (TiffType.Size), and is read as such.
+        _ => b[0],
+    };
+
+    /// <summary>A real number as an integer, saturating instead of overflowing.</summary>
+    private static long Saturate(double value) => value switch
+    {
+        double.NaN => 0,
+        >= 9.2e18 => long.MaxValue,
+        <= -9.2e18 => long.MinValue,
+        _ => (long)value,
     };
 }
