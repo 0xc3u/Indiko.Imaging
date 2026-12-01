@@ -34,6 +34,10 @@ docs/FUZZING.md                         the decode contract and how the fuzzer c
 - The baseline harness lives outside this repository and is never committed to it.
 
 ### 2. Speed is a requirement
+- **Paused (2026-12-01, by the owner's decision):** speed measurements are skipped for now --
+  no `smoke`, no before/after runs, no gate. Do not run benchmarks until the owner lifts this.
+  The rules below still describe the target and apply again once it is lifted; the full gate
+  stays open before the 1.0 release.
 - A supported scenario more than 2 % slower than the baseline (median, same machine) is a defect.
 - Run `smoke` and the affected scenarios before and after any change to a codec or
   operation, and report both numbers.
