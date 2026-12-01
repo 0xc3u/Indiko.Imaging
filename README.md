@@ -12,6 +12,9 @@ Fully managed, cross-platform image decoding, encoding and processing for .NET.
     (see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
 - **Colour-correct.** ICC profiles are honoured on decode, and resampling can work in linear
   light.
+- **Safe with untrusted files.** A damaged or hostile file is read or rejected with an
+  `ImagingException`, nothing else. `LoadOptions.MaxPixels` caps what a header can make the
+  decoder allocate. A fuzzer checks both (see [docs/FUZZING.md](docs/FUZZING.md)).
 - **Apache 2.0.**
 
 > **Status: M5 — parity.** Every format of version 1 decodes and encodes, every processing

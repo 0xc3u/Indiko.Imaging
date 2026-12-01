@@ -15,6 +15,16 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!--
+    The fuzzer's target and seeds are compiled in, and the inputs it once failed on are copied
+    beside the tests: FuzzRegressionTests replays them. See docs/FUZZING.md.
+  -->
+  <ItemGroup>
+    <Compile Include="..\..\tools\Indiko.Imaging.Fuzz\FuzzTarget.cs" Link="Fuzz\FuzzTarget.cs" />
+    <Compile Include="..\..\tools\Indiko.Imaging.Fuzz\Seeds.cs" Link="Fuzz\Seeds.cs" />
+    <None Include="Fuzz\*.bin" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Indiko.Imaging\Indiko.Imaging.csproj" />
     <ProjectReference Include="..\..\bench\Indiko.Imaging.Benchmarks.Catalog\Indiko.Imaging.Benchmarks.Catalog.csproj" />

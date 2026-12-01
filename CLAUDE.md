@@ -10,9 +10,11 @@ bench/corpus.manifest.json              SHA-256 of every corpus file
 bench/Indiko.Imaging.Benchmarks.Catalog shared harness code: catalog, corpus, gate, CLI
 bench/Indiko.Imaging.Benchmarks         this library's harness; IndikoRunner.Supports = what exists
 tools/Indiko.Imaging.Corpus             draws and encodes the corpus
+tools/Indiko.Imaging.Fuzz               mutation fuzzer for every decoder entry point
 docs/SPEC.md                            the version-1 scope -- the binding feature list
 docs/PERFORMANCE.md                     how speed is measured and the 2 % rule
 docs/ROADMAP.md                         milestones M0-M5
+docs/FUZZING.md                         the decode contract and how the fuzzer checks it
 ```
 
 ## Standing rules

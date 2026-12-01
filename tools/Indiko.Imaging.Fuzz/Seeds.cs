@@ -258,7 +258,7 @@ internal static class Seeds
     /// <summary>The file with its <c>compression</c> attribute set to <paramref name="compression"/>.</summary>
     private static byte[]? WithExrCompression(byte[] file, ExrCompression compression)
     {
-        ReadOnlySpan<byte> name = "compression compression "u8;
+        ReadOnlySpan<byte> name = "compression\0compression\0"u8;
         var at = file.AsSpan().IndexOf(name);
         if (at < 0)
         {

@@ -26,6 +26,12 @@ in scope. Anything not listed is out of scope for version 1.
 6. **Robust input handling.**
    - Decoders are hardened against malformed and hostile input: bounded allocations,
      no unbounded recursion, a configurable size limit for ancillary data.
+   - A configurable pixel limit (2²⁸ by default) is summed over all frames of a decode and
+     checked before any pixel memory is allocated. A file that declares more is rejected as
+     invalid content while it has cost nothing.
+   - The contract for any input: it is read, or it is rejected with an imaging exception. Nothing
+     else escapes, and no pixel memory is left allocated. A fuzzer holds the decoders to it; see
+     [FUZZING.md](FUZZING.md).
    - The integrity mode is selectable: strict, ignore damaged ancillary data, or ignore damaged
      image data where the format allows partial recovery.
 
@@ -37,7 +43,7 @@ in scope. Anything not listed is out of scope for version 1.
 | Construction | Blank with fill colour; from pixel data (copied); wrapping existing memory (managed memory, memory owner, pointer) without copying |
 | Loading | From stream (seekable or not, sync and async), byte span, file path. Format auto-detected from content, never from the extension |
 | Identify | Dimensions, pixel type, frame count, metadata and format without decoding pixels |
-| Decoder options | Target size with resampler (decode-to-size), skip metadata, maximum frame count, integrity mode, colour-profile handling |
+| Decoder options | Target size with resampler (decode-to-size), skip metadata, maximum frame count, maximum pixel count, integrity mode, colour-profile handling |
 | Saving | Explicit encoder or chosen by file extension; to stream (sync and async) or path |
 | Pixel access | Row spans; processing up to three images row-aligned at once; contiguous memory where it exists; copy pixel data out in any supported layout |
 | Conversion | Any image to any pixel format; Base64 data URI |

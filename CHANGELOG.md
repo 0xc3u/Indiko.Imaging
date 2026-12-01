@@ -6,6 +6,33 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (hardening against hostile input)
+- `LoadOptions.MaxPixels`, 2²⁸ pixels by default, summed over every frame of a decode. Each
+  decoder claims a frame against it before allocating, so a header that declares a huge image,
+  or an animation that declares many large frames, is rejected with
+  `InvalidImageContentException` before any pixel memory is taken. Nested decodes (the icons of
+  an animated cursor, the entries of an icon file) share the limit.
+- A fuzzer, `tools/Indiko.Imaging.Fuzz`. It runs mutated inputs through every entry point that
+  reads untrusted bytes and reports anything that breaks the contract: an exception other than
+  an `ImagingException`, a crash, a hang, leaked pixel memory or an unbounded allocation. See
+  [docs/FUZZING.md](docs/FUZZING.md). The inputs it failed on, and its seeds, are replayed by
+  the test suite.
+
+### Fixed (found by fuzzing)
+- Decoders no longer let index, argument, overflow and division errors escape from damaged
+  files. Affected: JPEG (short SOF and DRI segments, empty scan headers, table ids out of range,
+  over-subscribed Huffman tables), TIFF (SRATIONAL and floating-point fields read as integers,
+  unknown field types, 64-bit byte counts that wrapped a range check), WebP (chunk walks near
+  the end of the file), ANI (more steps than frames) and zlib errors in PNG, TIFF and EXR.
+  These are now reported as `InvalidImageContentException`.
+- APNG no longer leaks the pixel buffers of frames it has composed when a later frame fails.
+- An EXR whose data window is much larger than its display window is held to the pixel limit;
+  the decoder works over the data window and could be made to allocate hundreds of megabytes
+  from a file of two kilobytes.
+- BMP, Netpbm, QOI and TGA check that the file can hold the pixels it declares before
+  allocating for them.
+- A JPEG metadata read keeps the last complete frame header instead of a truncated later one.
+
 ### Fixed
 - Resizing and drawing in linear light, and compositing in general, no longer clip floating-point
   values to 0..1: HDR images keep their highlights. Integer storage still clamps when written.
