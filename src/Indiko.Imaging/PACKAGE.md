@@ -49,6 +49,7 @@ fromBuffer.CopyPixels(rgba, ExchangeFormat.Rgba8);
 
 ## Links
 
+- Full README (scope, status, image quality): https://github.com/0xc3u/Indiko.Imaging/blob/main/README.md
 - Documentation and specification: https://github.com/0xc3u/Indiko.Imaging/tree/main/docs
 - Changes: https://github.com/0xc3u/Indiko.Imaging/blob/main/CHANGELOG.md
 - Issues: https://github.com/0xc3u/Indiko.Imaging/issues
