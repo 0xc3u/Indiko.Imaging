@@ -367,7 +367,7 @@ public sealed class JpegEncoder : ImageEncoder
         return sof;
     }
 
-    private static void WriteTables(JpegMarkerWriter output, HuffmanEncodeTable?[] dc, HuffmanEncodeTable?[] ac)
+    internal static void WriteTables(JpegMarkerWriter output, HuffmanEncodeTable?[] dc, HuffmanEncodeTable?[] ac)
     {
         var dht = new List<byte>();
         for (var i = 0; i < dc.Length; i++)
@@ -398,7 +398,7 @@ public sealed class JpegEncoder : ImageEncoder
         }
     }
 
-    private static byte[] ScanHeader(JpegScan scan, JpegFrameComponent[] components)
+    internal static byte[] ScanHeader(JpegScan scan, JpegFrameComponent[] components)
     {
         var sos = new byte[4 + scan.Components.Length * 2];
         sos[0] = (byte)scan.Components.Length;
@@ -416,7 +416,7 @@ public sealed class JpegEncoder : ImageEncoder
     }
 
     /// <summary>Writes markers and length-prefixed segments.</summary>
-    private sealed class JpegMarkerWriter(Stream stream)
+    internal sealed class JpegMarkerWriter(Stream stream)
     {
         public void Marker(byte marker) => stream.Write([0xFF, marker]);
 

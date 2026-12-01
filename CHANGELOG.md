@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-01
+
+### Added
+- `JpegTransform`: turns and mirrors a JPEG's picture data without decoding it to pixels, for
+  programs that ignore the EXIF orientation tag. The quantised coefficients are rearranged and
+  coded again; APPn and COM segments are kept byte for byte. `IsExact` says whether a transform
+  keeps every pixel: a cut MCU edge must end up right or at the bottom. Turning there and back
+  gives the picture exactly, for every orientation and subsampling.
+
+### Changed
+- Chroma subsampled vertically only (4:4:0, what a turned 4:2:2 becomes) is upsampled by the
+  triangle filter, as horizontal subsampling already was, instead of by repeating rows.
+
 ## [1.0.0] - 2026-12-01
 
 ### Added (JPEG)

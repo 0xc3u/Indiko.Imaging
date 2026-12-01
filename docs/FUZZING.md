@@ -35,6 +35,7 @@ against.
 | `load-stream` | `Image.Load` from a stream that cannot seek and returns short reads |
 | `tiff` | `TiffFile`: up to eight pages, with their kind, info and pixels |
 | `icon` | `IconFile.Load` and every entry |
+| `jpeg-transform` | `JpegTransform.Apply` where `IsExact` allows it, and a decode of the result |
 | `exif`, `icc`, `iptc` | `ExifProfile.TryParse`, `IccProfile.TryParse`, `IptcProfile.Parse` |
 
 After each successful load the steps also do what a caller would do next: read the orientation,

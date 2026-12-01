@@ -46,6 +46,7 @@ internal sealed class JpegColorConverter12
     {
         None,
         H2V1,
+        H1V2,
         H2V2,
         Replicate,
     }
@@ -72,6 +73,7 @@ internal sealed class JpegColorConverter12
                 {
                     (1, 1) => Upsampling.None,
                     (2, 1) => Upsampling.H2V1,
+                    (1, 2) => Upsampling.H1V2,
                     (2, 2) => Upsampling.H2V2,
                     _ => Upsampling.Replicate,
                 };
@@ -148,6 +150,21 @@ internal sealed class JpegColorConverter12
                     var v = input[i] * 3;
                     scratch[2 * i] = (ushort)((v + input[Math.Max(i - 1, 0)] + 1) >> 2);
                     scratch[2 * i + 1] = (ushort)((v + input[Math.Min(i + 1, p.Width - 1)] + 2) >> 2);
+                }
+
+                return scratch;
+            }
+
+            case Upsampling.H1V2:
+            {
+                var cy = Math.Min(y >> 1, p.Height - 1);
+                var neighbour = (y & 1) == 0 ? Math.Max(cy - 1, 0) : Math.Min(cy + 1, p.Height - 1);
+                var nearest = p.Data.AsSpan(cy * p.Stride, _width);
+                var other = p.Data.AsSpan(neighbour * p.Stride, _width);
+                var bias = (y & 1) == 0 ? 1 : 2;
+                for (var x = 0; x < _width; x++)
+                {
+                    scratch[x] = (ushort)((nearest[x] * 3 + other[x] + bias) >> 2);
                 }
 
                 return scratch;

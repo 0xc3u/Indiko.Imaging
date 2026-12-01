@@ -8,7 +8,7 @@ namespace Indiko.Imaging.Formats.Jpeg;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Chroma subsampled by two horizontally, or by two in both directions, is upsampled by the
+/// Chroma subsampled by two horizontally, vertically, or in both directions, is upsampled by the
 /// "fancy" triangle filter: each output sample weighs its nearest input sample 3/4 and the next
 /// nearest 1/4 per direction, with the edge samples replicated. Other factors replicate samples.
 /// </para>
@@ -49,6 +49,7 @@ internal sealed class JpegColorConverter
     {
         None,
         H2V1,
+        H1V2,
         H2V2,
         Replicate,
     }
@@ -77,6 +78,7 @@ internal sealed class JpegColorConverter
                 {
                     (1, 1) => Upsampling.None,
                     (2, 1) => Upsampling.H2V1,
+                    (1, 2) => Upsampling.H1V2,
                     (2, 2) => Upsampling.H2V2,
                     _ => Upsampling.Replicate,
                 };
@@ -157,6 +159,14 @@ internal sealed class JpegColorConverter
                 FancyH2V1(p.Data.AsSpan(Math.Min(y, p.Height - 1) * p.Stride, p.Width), scratch, p.Width);
                 return scratch;
 
+            case Upsampling.H1V2:
+            {
+                var cy = Math.Min(y >> 1, p.Height - 1);
+                var neighbour = (y & 1) == 0 ? Math.Max(cy - 1, 0) : Math.Min(cy + 1, p.Height - 1);
+                FancyH1V2(p.Data.AsSpan(cy * p.Stride, _width), p.Data.AsSpan(neighbour * p.Stride, _width), scratch, _width, (y & 1) == 0 ? 1 : 2);
+                return scratch;
+            }
+
             case Upsampling.H2V2:
             {
                 var cy = Math.Min(y >> 1, p.Height - 1);
@@ -201,6 +211,15 @@ internal sealed class JpegColorConverter
         v = input[width - 1];
         output[o++] = (byte)((v * 3 + input[width - 2] + 1) >> 2);
         output[o] = (byte)v;
+    }
+
+    /// <summary>One row between two of the plane: the nearer weighed 3/4, the other 1/4.</summary>
+    private static void FancyH1V2(ReadOnlySpan<byte> nearest, ReadOnlySpan<byte> other, Span<byte> output, int width, int bias)
+    {
+        for (var x = 0; x < width; x++)
+        {
+            output[x] = (byte)((nearest[x] * 3 + other[x] + bias) >> 2);
+        }
     }
 
     private static void FancyH2V2(ReadOnlySpan<byte> nearest, ReadOnlySpan<byte> other, Span<byte> output, int width)

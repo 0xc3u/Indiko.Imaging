@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Diagnostics;
 using Indiko.Imaging.Formats;
 using Indiko.Imaging.Formats.Icon;
+using Indiko.Imaging.Formats.Jpeg;
 using Indiko.Imaging.Formats.Tiff;
 using Indiko.Imaging.Icc;
 using Indiko.Imaging.Memory;
@@ -48,6 +49,7 @@ internal static class FuzzTarget
         ("load-stream", (d, c, s) => Inspect(Image.Load(new TrickleStream(d, s), Options(c) with { Integrity = DecodeIntegrity.TolerateImageData }))),
         ("tiff", (d, c, _) => Tiff(d, c)),
         ("icon", (d, c, _) => Icon(d, c)),
+        ("jpeg-transform", (d, c, _) => Transform(d, c)),
         ("exif", (d, _, _) => ExifProfile.TryParse(d, out _)),
         ("icc", (d, _, _) => IccProfile.TryParse(d, out _)),
         ("iptc", (d, _, _) => IptcProfile.Parse(d, DecodeIntegrity.TolerateAncillary)),
@@ -162,6 +164,24 @@ internal static class FuzzTarget
         foreach (var entry in file.Entries)
         {
             _ = entry.Image.Size;
+        }
+    }
+
+    /// <summary>A lossless turn, where the frame header says it is exact; the result must decode.</summary>
+    private static void Transform(byte[] data, ImagingConfiguration configuration)
+    {
+        if (!JpegTransform.IsExact(data, ExifOrientation.RightTop))
+        {
+            return;
+        }
+
+        try
+        {
+            Inspect(Image.Load(JpegTransform.Apply(data, ExifOrientation.RightTop, Options(configuration)), Options(configuration)));
+        }
+        catch (InvalidOperationException)
+        {
+            // Documented: the decoded frame need not be the one the first header described.
         }
     }
 

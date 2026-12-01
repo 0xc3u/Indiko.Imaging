@@ -751,6 +751,9 @@ Indiko.Imaging.Formats.Jpeg.JpegSubsampling :: Ratio411 = 3
 Indiko.Imaging.Formats.Jpeg.JpegSubsampling :: Ratio420 = 2
 Indiko.Imaging.Formats.Jpeg.JpegSubsampling :: Ratio422 = 1
 Indiko.Imaging.Formats.Jpeg.JpegSubsampling :: Ratio444 = 0
+Indiko.Imaging.Formats.Jpeg.JpegTransform : static class
+Indiko.Imaging.Formats.Jpeg.JpegTransform :: static bool IsExact(System.ReadOnlySpan<byte> jpeg, Indiko.Imaging.ExifOrientation orientation)
+Indiko.Imaging.Formats.Jpeg.JpegTransform :: static byte[] Apply(System.ReadOnlyMemory<byte> jpeg, Indiko.Imaging.ExifOrientation orientation, Indiko.Imaging.LoadOptions options = null)
 Indiko.Imaging.Formats.Netpbm.NetpbmColor : enum
 Indiko.Imaging.Formats.Netpbm.NetpbmColor :: Auto = 0
 Indiko.Imaging.Formats.Netpbm.NetpbmColor :: BlackAndWhite = 1

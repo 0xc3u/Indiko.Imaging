@@ -51,6 +51,30 @@ internal sealed class JpegDecoder
 
     private Image Run(ReadOnlyMemory<byte> memory)
     {
+        Read(memory);
+        _metadata = _reader.Finish();
+        return Output();
+    }
+
+    /// <summary>
+    /// Read the stream up to quantised coefficients, without the inverse transforms: what a
+    /// lossless transform works on (<see cref="JpegTransform"/>).
+    /// </summary>
+    internal static JpegDecoder ReadCoefficients(ReadOnlyMemory<byte> data, LoadOptions options)
+    {
+        var decoder = new JpegDecoder(options);
+        decoder.Read(data);
+        return decoder;
+    }
+
+    internal JpegComponent[] Components => _components;
+
+    internal ushort[]?[] QuantizationTables => _quant;
+
+    internal (int Width, int Height, int Precision, int HMax, int VMax) Frame => (_width, _height, _precision, _hMax, _vMax);
+
+    private void Read(ReadOnlyMemory<byte> memory)
+    {
         var data = memory.Span;
         if (data.Length < 4 || data[0] != 0xFF || data[1] != 0xD8)
         {
@@ -166,9 +190,6 @@ internal sealed class JpegDecoder
         }
 
         DecodePendingScans(memory);
-
-        _metadata = _reader.Finish();
-        return Output();
     }
 
     // ---------------- segments ----------------

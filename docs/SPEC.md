@@ -106,6 +106,8 @@ closest to the file's content without loss.
   - subsampling 4:4:4, 4:2:2, 4:2:0, 4:1:1, 4:1:0;
   - grey, RGB, CMYK, YCCK;
   - optimised Huffman tables.
+- Lossless transforms: the eight orientations (turns, mirrors, transposes) applied to the
+  quantised coefficients, where the MCU grid allows it exactly; metadata segments kept.
 
 ### PNG and APNG — W3C PNG 3rd edition
 - Decode:
