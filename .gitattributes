@@ -9,3 +9,4 @@
 *.bmp binary
 *.qoi binary
 *.exr binary
+*.bin binary

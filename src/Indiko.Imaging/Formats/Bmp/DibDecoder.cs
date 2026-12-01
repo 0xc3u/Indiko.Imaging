@@ -136,6 +136,13 @@ internal static class DibDecoder
     public static PixelBuffer DecodePixels(
         ReadOnlyMemory<byte> data, int headerOffset, in DibHeader header, uint declaredOffset, LoadOptions options, BmpSkippedPixels skipped, bool icon, out int pixelOffset)
     {
+        // Embedded JPEG and PNG are read by Decode before it gets here. Anything else that holds a
+        // bitmap header, such as an icon, embeds PNG without one.
+        if (header.Compression is DibCompression.Jpeg or DibCompression.Png)
+        {
+            throw new InvalidImageContentException($"A bitmap with compression {header.RawCompression} is only valid as a bitmap file.");
+        }
+
         var span = data.Span;
         var headerEnd = (long)headerOffset + header.PaletteStart;
         var computed = headerEnd + ((long)header.DeclaredPaletteCount * header.PaletteEntrySize);

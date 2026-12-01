@@ -6,7 +6,8 @@ using Indiko.Imaging.Memory;
 namespace Indiko.Imaging.Formats.Jpeg;
 
 /// <summary>
-/// Decodes JPEG (ITU-T T.81): baseline and extended sequential Huffman, and progressive.
+/// Decodes JPEG (ITU-T T.81): baseline and extended sequential and progressive, Huffman and
+/// arithmetic coded, at 8 bits of precision into 8-bit pixels and at 12 into 16-bit pixels.
 /// Entropy decoding fills coefficient buffers; the inverse transforms, upsampling and colour
 /// conversion then run in parallel.
 /// </summary>
@@ -188,9 +189,9 @@ internal sealed class JpegDecoder
         _height = BinaryPrimitives.ReadUInt16BigEndian(body[1..]);
         _width = BinaryPrimitives.ReadUInt16BigEndian(body[3..]);
         var count = body[5];
-        if (_precision != 8)
+        if (_precision is not (8 or 12))
         {
-            throw new ImageFormatNotSupportedException($"{_precision}-bit JPEG is not supported yet.");
+            throw new InvalidImageContentException($"A JPEG of the DCT processes has 8 or 12 bits of precision, not {_precision}.");
         }
 
         if (_width == 0 || _height == 0 || count is 0 or > 4 || body.Length < 6 + count * 3)
@@ -199,7 +200,7 @@ internal sealed class JpegDecoder
         }
 
         // The coefficients are held at full size whatever the output size, from the next lines on.
-        new PixelBudget(_options).Claim(_width, _height, PixelFormat.Rgb8);
+        new PixelBudget(_options).Claim(_width, _height, _precision == 12 ? PixelFormat.Rgb16 : PixelFormat.Rgb8);
 
         _progressive = progressive;
         _components = new JpegComponent[count];
@@ -362,6 +363,22 @@ internal sealed class JpegDecoder
         var ah = header[3 + count * 2] >> 4;
         var al = header[3 + count * 2] & 15;
         _eobRun = 0;
+
+        if (!_progressive)
+        {
+            // Fixed for the sequential processes; what a file writes there is ignored.
+            (ss, se, ah, al) = (0, 63, 0, 0);
+        }
+        else if (se > 63 || ss > se || (ss == 0 && se != 0) || ah > 13 || al > 13)
+        {
+            // T.81 G.1.1.1.1: a band within the 64 coefficients, the DC alone or AC alone.
+            if (_options.Integrity != DecodeIntegrity.TolerateImageData)
+            {
+                throw new InvalidImageContentException($"A progressive JPEG scan has an invalid band: Ss {ss}, Se {se}, Ah {ah}, Al {al}.");
+            }
+
+            return NextMarker(data, start);
+        }
 
         if (_arithmetic)
         {
@@ -1074,8 +1091,11 @@ internal sealed class JpegDecoder
         var outWidth = (_width + scale - 1) / scale;
         var outHeight = (_height + scale - 1) / scale;
 
-        // Inverse transforms into one plane per component, in parallel by block row.
-        var planes = new byte[_components.Length][];
+        // Inverse transforms into one plane per component, in parallel by block row: bytes, or
+        // 16-bit values for 12-bit precision.
+        var deep = _precision == 12;
+        var planes = deep ? null : new byte[_components.Length][];
+        var widePlanes = deep ? new ushort[_components.Length][] : null;
         var work = new List<(int Component, int Row)>();
         for (var i = 0; i < _components.Length; i++)
         {
@@ -1086,7 +1106,15 @@ internal sealed class JpegDecoder
             }
 
             c.PlaneStride = c.BlocksPerLine * k;
-            planes[i] = GC.AllocateUninitializedArray<byte>(c.PlaneStride * c.BlocksPerColumn * k);
+            if (deep)
+            {
+                widePlanes![i] = GC.AllocateUninitializedArray<ushort>(c.PlaneStride * c.BlocksPerColumn * k);
+            }
+            else
+            {
+                planes![i] = GC.AllocateUninitializedArray<byte>(c.PlaneStride * c.BlocksPerColumn * k);
+            }
+
             for (var row = 0; row < c.BlocksPerColumn; row++)
             {
                 work.Add((i, row));
@@ -1098,8 +1126,28 @@ internal sealed class JpegDecoder
         {
             var (ci, row) = work[w];
             var c = _components[ci];
-            var plane = planes[ci].AsSpan();
             var table = tables[ci];
+            if (deep)
+            {
+                var wide = widePlanes![ci].AsSpan();
+                for (var col = 0; col < c.BlocksPerLine; col++)
+                {
+                    var coefficients = c.Coefficients.AsSpan((row * c.BlocksPerLine + col) * 64, 64);
+                    var output = wide[(row * k * c.PlaneStride + col * k)..];
+                    if (k == 8)
+                    {
+                        JpegIdct.Full12(coefficients, table, output, c.PlaneStride);
+                    }
+                    else
+                    {
+                        JpegIdct.Reduced12(k, coefficients, table, output, c.PlaneStride);
+                    }
+                }
+
+                return;
+            }
+
+            var plane = planes![ci].AsSpan();
             for (var col = 0; col < c.BlocksPerLine; col++)
             {
                 var coefficients = c.Coefficients.AsSpan((row * c.BlocksPerLine + col) * 64, 64);
@@ -1121,19 +1169,40 @@ internal sealed class JpegDecoder
         }
 
         var color = ColorSpace();
-        var format = color == JpegColor.Gray ? PixelFormat.Gray8 : PixelFormat.Rgb8;
+        var format = (color == JpegColor.Gray, deep) switch
+        {
+            (true, false) => PixelFormat.Gray8,
+            (true, true) => PixelFormat.Gray16,
+            (false, false) => PixelFormat.Rgb8,
+            (false, true) => PixelFormat.Rgb16,
+        };
         var pixels = PixelBuffer.Allocate(configuration.Allocator, outWidth, outHeight, format, clear: false, configuration.PreferContiguousBuffers);
         // CMYK with an embedded CMYK profile goes through the profile when sRGB is asked for.
         var cmykProfile = color is JpegColor.Cmyk or JpegColor.Ycck ? Icc.IccDecodeHandling.CmykToSrgb(_metadata.Icc, _options) : null;
-        var converter = new JpegColorConverter(_components, planes, scale, outWidth, _hMax, _vMax, color, InvertedCmyk) { CmykTransform = cmykProfile };
-        new Processing.PassContext(configuration).ForBands(outHeight, outWidth * 6L, (from, to) =>
+        if (deep)
         {
-            var scratch = converter.CreateScratch();
-            for (var y = from; y < to; y++)
+            var wideConverter = new JpegColorConverter12(_components, widePlanes!, scale, outWidth, _hMax, _vMax, color, InvertedCmyk) { CmykTransform = cmykProfile };
+            new Processing.PassContext(configuration).ForBands(outHeight, outWidth * 12L, (from, to) =>
             {
-                converter.Row(y, outHeight, pixels.GetRow(y), scratch);
-            }
-        });
+                var scratch = wideConverter.CreateScratch();
+                for (var y = from; y < to; y++)
+                {
+                    wideConverter.Row(y, MemoryMarshal.Cast<byte, ushort>(pixels.GetRow(y)), scratch);
+                }
+            });
+        }
+        else
+        {
+            var converter = new JpegColorConverter(_components, planes!, scale, outWidth, _hMax, _vMax, color, InvertedCmyk) { CmykTransform = cmykProfile };
+            new Processing.PassContext(configuration).ForBands(outHeight, outWidth * 6L, (from, to) =>
+            {
+                var scratch = converter.CreateScratch();
+                for (var y = from; y < to; y++)
+                {
+                    converter.Row(y, outHeight, pixels.GetRow(y), scratch);
+                }
+            });
+        }
 
         if (cmykProfile is not null)
         {

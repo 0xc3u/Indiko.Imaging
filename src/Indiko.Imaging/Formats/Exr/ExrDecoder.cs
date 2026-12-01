@@ -285,6 +285,9 @@ internal static class ExrDecoder
 
     private sealed class Context(ExrHeader header, ExrLayout layout, PixelBuffer pixels, ReadOnlyMemory<byte> data, long[] offsets, int maxLine)
     {
+        /// <summary>The largest chunk buffer taken from the shared pool.</summary>
+        private const int PoolLimit = 1 << 20;
+
         private readonly int _channels = layout.Format.Channels;
         private readonly bool _half = layout.Format.Component == ComponentType.F16;
         private readonly int _first = Math.Max(header.DataXMin, header.DisplayXMin);
@@ -295,10 +298,21 @@ internal static class ExrDecoder
 
         public void Run(int start, int end, bool stopOnError)
         {
-            var lines = header.LinesPerChunkOfFile;
+            // A chunk holds at most as many lines as the data window has. Buffers past the pooling
+            // limit are allocated for this decode alone: the pool would round them up to a power
+            // of two and keep them after the decode.
+            var lines = (int)Math.Min(header.LinesPerChunkOfFile, (long)header.DataYMax - header.DataYMin + 1);
             var compressed = header.Compression != ExrCompression.None;
-            var standard = compressed ? ArrayPool<byte>.Shared.Rent(maxLine * lines) : null;
-            var scratch = compressed ? ArrayPool<byte>.Shared.Rent(Math.Max(1, maxLine * lines)) : null;
+            var chunkBytes = (long)maxLine * lines;
+            if (chunkBytes > Array.MaxLength)
+            {
+                throw new InvalidImageContentException($"An OpenEXR chunk of {lines} lines would hold {chunkBytes:N0} bytes.");
+            }
+
+            var bytes = (int)Math.Max(1, chunkBytes);
+            var pooled = bytes <= PoolLimit;
+            var standard = !compressed ? null : pooled ? ArrayPool<byte>.Shared.Rent(bytes) : GC.AllocateUninitializedArray<byte>(bytes);
+            var scratch = !compressed ? null : pooled ? ArrayPool<byte>.Shared.Rent(bytes) : GC.AllocateUninitializedArray<byte>(bytes);
             try
             {
                 for (var i = start; i < end; i++)
@@ -316,7 +330,7 @@ internal static class ExrDecoder
             }
             finally
             {
-                if (standard is not null)
+                if (standard is not null && pooled)
                 {
                     ArrayPool<byte>.Shared.Return(standard);
                     ArrayPool<byte>.Shared.Return(scratch!);

@@ -18,9 +18,11 @@ After version 1, as separate packages: `Indiko.Imaging.Avif` (AV1 decode and enc
 
 ## Carried forward
 
-- **12-bit JPEG.** Still open after M5. The corpus encoder writes only 8-bit JPEG, and a decoder
-  path without an independent reference file breaks the verification rule. It needs a
-  permissively licensed 12-bit conformance file first.
+- **12-bit JPEG** ✔ (2026-12-01). Decoded into 16-bit pixels. Sequential Huffman coding is
+  verified against an independent, BSD-licensed 12-bit file and the 16-bit picture it was
+  encoded from (`tests/Indiko.Imaging.Tests/Reference`). Progressive and arithmetic coding at
+  12 bits are exercised by the fuzzer only: a reference file for them is still wanted.
+  Encoding stays 8-bit, as SPEC §4 says.
 - **Speed gate for M3, M4 and M5** ✔ (2026-11-17). Baseline and library measured in one
   session, `gate --require-complete` passes: all 95 shared scenarios faster, none at par or
   slower. The scenarios touched by the fixes for the gate (PNG and JPEG decode, identify,

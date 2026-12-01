@@ -53,8 +53,11 @@ small so that a decoder that ignores it shows up in the budgets below rather tha
 
 ## How inputs are made
 
-- **Seeds.** The 140 seeds are written by the library's own encoders, so the fuzzer needs no
+- **Seeds.** The 162 seeds are written by the library's own encoders, so the fuzzer needs no
   sample files. They cover every format and the variants its encoder can write.
+- **12-bit JPEG.** The JPEG encoder writes 8 bits only. Every JPEG seed is also added with the
+  precision in its frame header set to 12, which keeps it well formed and takes it through the
+  12-bit output path.
 - **EXR compressions.** The EXR encoder writes only None, RLE, ZIPS and ZIP. Further seeds patch
   the compression byte to PIZ, PXR24, B44, B44A, DWAA and DWAB. Without them the fuzzer would
   never reach the decoders for those compressions, or the code that refuses the ones version 1

@@ -8,6 +8,8 @@ namespace Indiko.Imaging.Formats.Jpeg;
 /// <summary>
 /// Inverse DCTs: the full 8×8 by the factorisation of Arai, Agui and Nakajima in float, and the
 /// reduced 4×4, 2×2 and 1×1 that decode at 1/2, 1/4 and 1/8 size from the low frequencies.
+/// Each writes 8-bit samples, or for 12-bit precision 12-bit samples into 16-bit values
+/// (T.81 A.3.1: level shift 2048, range 0..4095).
 /// </summary>
 internal static class JpegIdct
 {
@@ -46,27 +48,38 @@ internal static class JpegIdct
         }
     }
 
+    /// <summary>8×8 IDCT of natural-order coefficients of 12-bit precision, with level shift and clamping, into 8 rows of 16-bit values.</summary>
+    public static void Full12(ReadOnlySpan<short> coefficients, float[] table, Span<ushort> output, int stride)
+    {
+        if (Avx2.IsSupported)
+        {
+            Transform(coefficients, table, out var r0, out var r1, out var r2, out var r3, out var r4, out var r5, out var r6, out var r7);
+            ref var o = ref MemoryMarshal.GetReference(output);
+            Store12(r0, ref o);
+            Store12(r1, ref Unsafe.Add(ref o, stride));
+            Store12(r2, ref Unsafe.Add(ref o, stride * 2));
+            Store12(r3, ref Unsafe.Add(ref o, stride * 3));
+            Store12(r4, ref Unsafe.Add(ref o, stride * 4));
+            Store12(r5, ref Unsafe.Add(ref o, stride * 5));
+            Store12(r6, ref Unsafe.Add(ref o, stride * 6));
+            Store12(r7, ref Unsafe.Add(ref o, stride * 7));
+            return;
+        }
+
+        Span<float> w = stackalloc float[64];
+        TransformScalar(coefficients, table, w);
+        for (var row = 0; row < 8; row++)
+        {
+            for (var col = 0; col < 8; col++)
+            {
+                output[row * stride + col] = Sample12(w[row * 8 + col]);
+            }
+        }
+    }
+
     private static void FullAvx(ReadOnlySpan<short> c, float[] table, Span<byte> output, int stride)
     {
-        ref var q = ref MemoryMarshal.GetArrayDataReference(table);
-        ref var s = ref MemoryMarshal.GetReference(c);
-
-        // Rows of the coefficient block, dequantised and pre-scaled.
-        var r0 = Load(ref s, 0) * Vector256.LoadUnsafe(ref q, 0);
-        var r1 = Load(ref s, 8) * Vector256.LoadUnsafe(ref q, 8);
-        var r2 = Load(ref s, 16) * Vector256.LoadUnsafe(ref q, 16);
-        var r3 = Load(ref s, 24) * Vector256.LoadUnsafe(ref q, 24);
-        var r4 = Load(ref s, 32) * Vector256.LoadUnsafe(ref q, 32);
-        var r5 = Load(ref s, 40) * Vector256.LoadUnsafe(ref q, 40);
-        var r6 = Load(ref s, 48) * Vector256.LoadUnsafe(ref q, 48);
-        var r7 = Load(ref s, 56) * Vector256.LoadUnsafe(ref q, 56);
-
-        // Columns first: the eight rows are the eight inputs, every lane a column.
-        Idct1D(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
-        Transpose(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
-        Idct1D(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
-        Transpose(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
-
+        Transform(c, table, out var r0, out var r1, out var r2, out var r3, out var r4, out var r5, out var r6, out var r7);
         ref var o = ref MemoryMarshal.GetReference(output);
         Store(r0, ref o);
         Store(r1, ref Unsafe.Add(ref o, stride));
@@ -76,6 +89,33 @@ internal static class JpegIdct
         Store(r5, ref Unsafe.Add(ref o, stride * 5));
         Store(r6, ref Unsafe.Add(ref o, stride * 6));
         Store(r7, ref Unsafe.Add(ref o, stride * 7));
+    }
+
+    /// <summary>The 8×8 transform without level shift, one output row per vector.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Transform(
+        ReadOnlySpan<short> c, float[] table,
+        out Vector256<float> r0, out Vector256<float> r1, out Vector256<float> r2, out Vector256<float> r3,
+        out Vector256<float> r4, out Vector256<float> r5, out Vector256<float> r6, out Vector256<float> r7)
+    {
+        ref var q = ref MemoryMarshal.GetArrayDataReference(table);
+        ref var s = ref MemoryMarshal.GetReference(c);
+
+        // Rows of the coefficient block, dequantised and pre-scaled.
+        r0 = Load(ref s, 0) * Vector256.LoadUnsafe(ref q, 0);
+        r1 = Load(ref s, 8) * Vector256.LoadUnsafe(ref q, 8);
+        r2 = Load(ref s, 16) * Vector256.LoadUnsafe(ref q, 16);
+        r3 = Load(ref s, 24) * Vector256.LoadUnsafe(ref q, 24);
+        r4 = Load(ref s, 32) * Vector256.LoadUnsafe(ref q, 32);
+        r5 = Load(ref s, 40) * Vector256.LoadUnsafe(ref q, 40);
+        r6 = Load(ref s, 48) * Vector256.LoadUnsafe(ref q, 48);
+        r7 = Load(ref s, 56) * Vector256.LoadUnsafe(ref q, 56);
+
+        // Columns first: the eight rows are the eight inputs, every lane a column.
+        Idct1D(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
+        Transpose(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
+        Idct1D(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
+        Transpose(ref r0, ref r1, ref r2, ref r3, ref r4, ref r5, ref r6, ref r7);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -92,6 +132,23 @@ internal static class JpegIdct
         var shorts = Vector128.Narrow(ints.GetLower(), ints.GetUpper());
         var bytes = Vector128.Narrow(shorts.AsUInt16(), shorts.AsUInt16());
         Unsafe.WriteUnaligned(ref destination, bytes.AsUInt64().ToScalar());
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void Store12(Vector256<float> row, ref ushort destination)
+    {
+        // Level shift, round, clamp to 0..4095.
+        var shifted = row + Vector256.Create(2048.5f);
+        var clamped = Vector256.Min(Vector256.Max(shifted, Vector256<float>.Zero), Vector256.Create(4095f));
+        var ints = Vector256.ConvertToInt32(clamped);
+        Vector128.Narrow(ints.GetLower(), ints.GetUpper()).AsUInt16().StoreUnsafe(ref destination);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static ushort Sample12(float value)
+    {
+        var v = value + 2048.5f;
+        return (ushort)(v < 0 ? 0 : v > 4095 ? 4095 : v);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -171,6 +228,20 @@ internal static class JpegIdct
     private static void FullScalar(ReadOnlySpan<short> c, float[] table, Span<byte> output, int stride)
     {
         Span<float> w = stackalloc float[64];
+        TransformScalar(c, table, w);
+        for (var row = 0; row < 8; row++)
+        {
+            for (var col = 0; col < 8; col++)
+            {
+                var v = w[row * 8 + col] + 128.5f;
+                output[row * stride + col] = (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
+            }
+        }
+    }
+
+    /// <summary>The 8×8 transform without level shift, into <paramref name="w"/> in row order.</summary>
+    private static void TransformScalar(ReadOnlySpan<short> c, float[] table, Span<float> w)
+    {
         for (var i = 0; i < 64; i++)
         {
             w[i] = c[i] * table[i];
@@ -185,11 +256,6 @@ internal static class JpegIdct
         for (var row = 0; row < 8; row++)
         {
             Idct1DScalar(w, row * 8, 1);
-            for (var col = 0; col < 8; col++)
-            {
-                var v = w[row * 8 + col] + 128.5f;
-                output[row * stride + col] = (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
-            }
         }
     }
 
@@ -273,6 +339,41 @@ internal static class JpegIdct
             return;
         }
 
+        Span<float> values = stackalloc float[16];
+        ReducedTransform(k, c, plain, values);
+        for (var y = 0; y < k; y++)
+        {
+            for (var x = 0; x < k; x++)
+            {
+                var value = values[y * k + x] + 128.5f;
+                output[y * stride + x] = (byte)(value < 0 ? 0 : value > 255 ? 255 : value);
+            }
+        }
+    }
+
+    /// <summary>As <see cref="Reduced"/>, for 12-bit precision into 16-bit values.</summary>
+    public static void Reduced12(int k, ReadOnlySpan<short> c, float[] plain, Span<ushort> output, int stride)
+    {
+        if (k == 1)
+        {
+            output[0] = Sample12(c[0] * plain[0] / 8f);
+            return;
+        }
+
+        Span<float> values = stackalloc float[16];
+        ReducedTransform(k, c, plain, values);
+        for (var y = 0; y < k; y++)
+        {
+            for (var x = 0; x < k; x++)
+            {
+                output[y * stride + x] = Sample12(values[y * k + x]);
+            }
+        }
+    }
+
+    /// <summary>The k×k transform (k = 2 or 4) without level shift, into <paramref name="values"/> in row order.</summary>
+    private static void ReducedTransform(int k, ReadOnlySpan<short> c, float[] plain, Span<float> values)
+    {
         var basis = ReducedBasis[k - 1];
         Span<float> g = stackalloc float[16];
         Span<float> t = stackalloc float[16];
@@ -309,8 +410,7 @@ internal static class JpegIdct
                     sum += t[y * k + u] * basis[x * k + u];
                 }
 
-                var value = sum + 128.5f;
-                output[y * stride + x] = (byte)(value < 0 ? 0 : value > 255 ? 255 : value);
+                values[y * k + x] = sum;
             }
         }
     }

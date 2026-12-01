@@ -92,7 +92,7 @@ closest to the file's content without loss.
 ### JPEG — ITU-T T.81, T.871 (JFIF), Adobe APP14
 - Decode:
   - baseline and extended Huffman; progressive; arithmetic coding;
-  - 8- and 12-bit precision;
+  - 8- and 12-bit precision; 12-bit decodes into 16-bit storage;
   - grey, YCbCr, RGB, CMYK, YCCK;
   - any subsampling;
   - restart intervals;

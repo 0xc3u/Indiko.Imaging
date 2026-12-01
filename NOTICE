@@ -9,6 +9,13 @@ the file concerned, and the licence texts are listed below as they are added.
 
 Third-party notices:
 
+  Test images (tests/Indiko.Imaging.Tests/Reference/monkey12.jpg, monkey16.png)
+    A 12-bit JPEG and the 16-bit picture it was encoded from, from the test
+    images of the libjpeg-turbo project, under the Modified (3-clause) BSD
+    licence: Copyright (C) 2009-2026 D. R. Commander, Copyright (C) 2018-2023
+    Randy. Used as test data only and not part of the package; the licence
+    text is in tests/Indiko.Imaging.Tests/Reference/LICENSE.txt.
+
   Werner palette (src/Indiko.Imaging/Processing/Quantization/WernerPalette.cs)
     The 110 colours of Werner's Nomenclature of Colours, second edition (1821).
     The hex values are averages sampled by Nicholas Rougeux from scans of the

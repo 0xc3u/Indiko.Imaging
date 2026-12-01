@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (JPEG)
+- JPEG of 12-bit precision decodes, into `Rgb16` or `Gray16`, with decode-to-size in the
+  frequency domain. `Identify` already reported the 16-bit format. Sequential Huffman coding is
+  tested against an independent 12-bit file and the 16-bit picture it was encoded from.
+  Progressive and arithmetic coding share the entropy decoders of 8-bit files and are exercised
+  by the fuzzer, but no 12-bit reference file checks their pixels.
+- TIFF pages with JPEG compression convert a decoded strip or tile whose sample size differs
+  from the page's, not only one whose channel count does.
+
 ### Added (hardening against hostile input)
 - `LoadOptions.MaxPixels`, 2²⁸ pixels by default, summed over every frame of a decode. Each
   decoder claims a frame against it before allocating, so a header that declares a huge image,
@@ -20,15 +29,25 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed (found by fuzzing)
 - Decoders no longer let index, argument, overflow and division errors escape from damaged
-  files. Affected: JPEG (short SOF and DRI segments, empty scan headers, table ids out of range,
-  over-subscribed Huffman tables), TIFF (SRATIONAL and floating-point fields read as integers,
-  unknown field types, 64-bit byte counts that wrapped a range check), WebP (chunk walks near
-  the end of the file), ANI (more steps than frames) and zlib errors in PNG, TIFF and EXR.
-  These are now reported as `InvalidImageContentException`.
+  files; these are now reported as `InvalidImageContentException`. Affected:
+  - JPEG: short SOF and DRI segments, empty scan headers, table ids out of range,
+    over-subscribed Huffman tables, and progressive scans whose band lies outside the 64
+    coefficients. The sequential processes now ignore the band fields, which T.81 fixes.
+  - TIFF: SRATIONAL and floating-point fields read as integers, unknown field types, and 64-bit
+    byte counts that wrapped a range check.
+  - WebP: chunk walks near the end of the file.
+  - ANI: more steps than frames.
+  - ICO and CUR: an entry whose bitmap header declares JPEG or PNG compression, which only a
+    bitmap file may, was read as uncompressed pixels.
+  - zlib errors in PNG, TIFF and EXR.
 - APNG no longer leaks the pixel buffers of frames it has composed when a later frame fails.
 - An EXR whose data window is much larger than its display window is held to the pixel limit;
   the decoder works over the data window and could be made to allocate hundreds of megabytes
   from a file of two kilobytes.
+- EXR chunk buffers are sized for the lines a chunk can hold, not the lines its compression
+  allows, and buffers over 1 MB are no longer taken from the shared pool, which rounded them up
+  to a power of two and kept them after the decode. A ZIP file 11 lines high and 262,161
+  pixels wide took 268 MB for this; it now takes 92 MB.
 - BMP, Netpbm, QOI and TGA check that the file can hold the pixels it declares before
   allocating for them.
 - A JPEG metadata read keeps the last complete frame header instead of a truncated later one.

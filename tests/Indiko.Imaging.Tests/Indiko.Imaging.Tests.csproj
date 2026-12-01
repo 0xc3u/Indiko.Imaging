@@ -23,6 +23,7 @@
     <Compile Include="..\..\tools\Indiko.Imaging.Fuzz\FuzzTarget.cs" Link="Fuzz\FuzzTarget.cs" />
     <Compile Include="..\..\tools\Indiko.Imaging.Fuzz\Seeds.cs" Link="Fuzz\Seeds.cs" />
     <None Include="Fuzz\*.bin" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Reference\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

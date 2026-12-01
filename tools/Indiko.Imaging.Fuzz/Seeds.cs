@@ -91,6 +91,16 @@ internal static class Seeds
         Add("jpeg-q5", Rgb, new JpegEncoder { Quality = 5 });
         Add("jpeg-odd", () => Picture(33, 17, alpha: false), new JpegEncoder { Subsampling = JpegSubsampling.Ratio420 });
 
+        // The encoder writes 8 bits only. The same files declared as 12-bit precision are still
+        // well formed, and reach the 12-bit output path in every process the encoder writes.
+        foreach (var (name, data) in seeds.Where(s => s.Item1.StartsWith("jpeg-", StringComparison.Ordinal)).ToList())
+        {
+            if (WithJpegPrecision(data, 12) is { } deep)
+            {
+                seeds.Add((name + "-12bit", deep));
+            }
+        }
+
         // WebP
         Add("webp-lossy", Rgb, new WebpEncoder());
         Add("webp-lossy-alpha", Rgba, new WebpEncoder());
@@ -268,6 +278,30 @@ internal static class Seeds
         var patched = (byte[])file.Clone();
         patched[at + name.Length + 4] = (byte)compression;
         return patched;
+    }
+
+    /// <summary>The file with the precision of its frame header set to <paramref name="bits"/>.</summary>
+    private static byte[]? WithJpegPrecision(byte[] file, byte bits)
+    {
+        for (var at = 2; at + 4 < file.Length && file[at] == 0xFF;)
+        {
+            var marker = file[at + 1];
+            if (marker is 0xC0 or 0xC1 or 0xC2 or 0xC9 or 0xCA)
+            {
+                var patched = (byte[])file.Clone();
+                patched[at + 4] = bits;
+                return patched;
+            }
+
+            if (marker == 0xDA)
+            {
+                return null;
+            }
+
+            at += 2 + ((file[at + 2] << 8) | file[at + 3]);
+        }
+
+        return null;
     }
 
     private static Image Convert(Image image, PixelFormat format)

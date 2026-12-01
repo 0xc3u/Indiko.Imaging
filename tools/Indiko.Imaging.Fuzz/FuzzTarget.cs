@@ -85,7 +85,7 @@ internal static class FuzzTarget
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             if (allocated > ManagedBudget)
             {
-                return new Finding(name, new AllocationBudgetExceededException($"The step allocated {allocated:N0} managed bytes for an input of {data.Length:N0}."));
+                return new Finding(name, new AllocationBudgetExceededException($"The step allocated {allocated:N0} managed bytes for an input of {data.Length:N0}."), Image.DetectFormat(data, configuration)?.Name ?? "?");
             }
 
             // Every pixel buffer a step allocates is released by the time it returns, whether

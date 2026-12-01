@@ -829,7 +829,8 @@ internal static class TiffDecoder
 
         private void CopyJpeg(Image image, int x0, int y0, int pixels, int rows)
         {
-            if (image.Format.Channels != _page.Storage.Channels)
+            // A 12-bit JPEG decodes to 16 bits a sample, whatever the page stores.
+            if (image.Format != _page.Storage)
             {
                 using var converted = image.ConvertTo(_page.Storage);
                 CopyJpeg(converted, x0, y0, pixels, rows);
