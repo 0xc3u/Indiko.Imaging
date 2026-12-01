@@ -15,7 +15,13 @@ public sealed class PublicApiTests
     [Fact]
     public void ThePublicApiIsTheReviewedOne()
     {
+        // A CI build maps source paths (/_/...), so the list is also copied beside the tests.
         var folder = Path.GetDirectoryName(SourcePath())!;
+        if (!File.Exists(Path.Combine(folder, "PublicApi.txt")))
+        {
+            folder = AppContext.BaseDirectory;
+        }
+
         var approvedPath = Path.Combine(folder, "PublicApi.txt");
         var receivedPath = Path.Combine(folder, "PublicApi.received.txt");
         var current = Describe(typeof(Image).Assembly);

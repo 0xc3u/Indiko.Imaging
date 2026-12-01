@@ -166,7 +166,8 @@ public sealed class GeometryTests
         // Over 32 MB: written with streaming stores, and held in more than one segment.
         using var original = Noise(3000, 2900, PixelFormat.Rgba8, seed: 3);
         using var probe = original.Derive(p => p.Flip(FlipAxis.Horizontal));
-        Assert.True(PixelCopy.ShouldStream(probe.Frames.Root.Pixels));
+        // Streaming stores exist on x86 only (SSE2); elsewhere the copy is a plain one.
+        Assert.Equal(System.Runtime.Intrinsics.X86.Sse2.IsSupported, PixelCopy.ShouldStream(probe.Frames.Root.Pixels));
         Assert.True(probe.Frames.Root.Pixels.SegmentCount > 1);
 
         using var r90 = original.Derive(p => p.Rotate(RotateMode.Rotate90));

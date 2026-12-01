@@ -24,6 +24,7 @@
     <Compile Include="..\..\tools\Indiko.Imaging.Fuzz\Seeds.cs" Link="Fuzz\Seeds.cs" />
     <None Include="Fuzz\*.bin" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Reference\*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="PublicApi.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
