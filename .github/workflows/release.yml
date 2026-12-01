@@ -1,0 +1,169 @@
+#
+# Build, version, tag, release and publish -- in one workflow, the jobs chained with `needs` so
+# the version is computed once and handed down (a tag pushed by a workflow starts no other).
+#
+# The version comes from the conventional commits since the last tag
+# (.github/scripts/next-version.sh): feat -> minor, fix/perf -> patch, a breaking change -> major,
+# anything else releases nothing. Run the script locally to see what the next release would be.
+#
+# CHANGELOG.md is kept by hand (Keep a Changelog), so this workflow does not rewrite it: the
+# generated notes go into the GitHub release, and the tag is the pushed commit itself.
+#
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+
+  workflow_dispatch:
+    inputs:
+      republish:
+        description: "Publish an existing version to NuGet again, e.g. 1.0.0. Leave empty to publish the newest tag."
+        required: false
+        type: string
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+permissions:
+  contents: write
+
+jobs:
+
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build
+        run: dotnet build -c Release
+
+      # xunit v3 runs on Microsoft.Testing.Platform: run the test project directly.
+      - name: Test
+        run: dotnet run -c Release --no-build --project tests/Indiko.Imaging.Tests
+
+  release:
+    name: Version and release
+    runs-on: ubuntu-latest
+    needs: build
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      released: ${{ steps.version.outputs.release_needed }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The version is computed from the tags and the commits since: a shallow clone has neither.
+          fetch-depth: 0
+
+      - name: Work out the next version
+        id: version
+        env:
+          NOTES_FILE: ${{ runner.temp }}/release-notes.md
+        run: .github/scripts/next-version.sh
+
+      - name: Nothing to release
+        if: steps.version.outputs.release_needed != 'true'
+        run: |
+          echo "No feat, fix, perf or breaking change since ${{ steps.version.outputs.previous }}." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag and release
+        if: steps.version.outputs.release_needed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          NOTES_FILE: ${{ steps.version.outputs.notes_file }}
+        run: |
+          set -euo pipefail
+          git tag "$TAG"
+          git push origin "$TAG"
+          gh release create "$TAG" --title "$TAG" --notes-file "$NOTES_FILE"
+          {
+            echo "## Released $TAG"
+            echo
+            cat "$NOTES_FILE"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish to NuGet
+    runs-on: ubuntu-latest
+    needs: [build, release]
+
+    # Trusted publishing: nuget.org trusts this repository and this workflow file, so the job
+    # trades a GitHub OIDC token for a short-lived API key. No long-lived key is stored.
+    permissions:
+      contents: read
+      id-token: write
+
+    # After a release, or on any manual dispatch. `always()` because the release job may release
+    # nothing; the result checks keep it from running after a real failure.
+    if: >-
+      ${{ always()
+          && needs.build.result == 'success'
+          && needs.release.result == 'success'
+          && (needs.release.outputs.released == 'true'
+              || github.event_name == 'workflow_dispatch') }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Decide the version to publish
+        id: target
+        run: |
+          set -euo pipefail
+          version="${{ github.event.inputs.republish }}"
+          version="${version#v}"
+          [[ -z "$version" ]] && version="${{ needs.release.outputs.version }}"
+
+          # A dispatch with nothing new to release publishes the newest tag; --skip-duplicate
+          # makes that a no-op when the version is already on nuget.org.
+          if [[ -z "$version" || "${{ needs.release.outputs.released }}" != "true" ]] && [[ -z "${{ github.event.inputs.republish }}" ]]; then
+            version="$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)"
+            version="${version#v}"
+          fi
+
+          if [[ -z "$version" ]]; then
+            echo "No version to publish." >&2
+            exit 1
+          fi
+
+          # Build the tagged tree, so the package is exactly what the tag names.
+          git checkout --quiet "v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Version replaces VersionPrefix and VersionSuffix from Directory.Build.props, for the package and the assembly.
+      - name: Pack
+        run: dotnet pack src/Indiko.Imaging -c Release -p:Version=${{ steps.target.outputs.version }} -o artifacts
+
+      # Right before the push: the key it hands out is valid for about an hour.
+      # NUGET_USER is the nuget.org profile name, not a key.
+      - name: Log in to NuGet (trusted publishing)
+        id: nuget-login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      # Pushes the .snupkg beside each .nupkg too. --skip-duplicate makes a re-run safe.
+      - name: Push
+        run: |
+          dotnet nuget push "artifacts/*.nupkg" \
+            --source https://api.nuget.org/v3/index.json \
+            --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
+            --skip-duplicate
+          echo "Published Indiko.Imaging ${{ steps.target.outputs.version }}" >> "$GITHUB_STEP_SUMMARY"

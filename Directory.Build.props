@@ -25,9 +25,8 @@
     <RepositoryType>git</RepositoryType>
     <IsPackable>false</IsPackable>
 
-    <!-- One version for everything that ships; the suffix comes off for the release. -->
+    <!-- One version for everything that ships. Releases set it from the tag (.github/workflows/release.yml). -->
     <VersionPrefix>1.0.0</VersionPrefix>
-    <VersionSuffix>preview.1</VersionSuffix>
   </PropertyGroup>
 
   <!-- Builds on CI are reproducible: paths in the PDBs are mapped, Source Link points at the commit. -->

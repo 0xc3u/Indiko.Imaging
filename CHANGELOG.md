@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0] - 2026-12-01
 
 ### Added (JPEG)
 - JPEG of 12-bit precision decodes, into `Rgb16` or `Gray16`, with decode-to-size in the
@@ -96,7 +96,7 @@ All notable changes to this project are documented here. The format follows
   general path, and for NaN written to 8 bits.
 
 ### Added (packaging)
-- Version 1.0.0-preview.1, a package README for nuget.org, release notes linked, deterministic
+- Package metadata, a package README for nuget.org, release notes linked, deterministic
   CI builds with Source Link, and a package icon in the INDIKO style.
 - The public API is held to a reviewed list by a test.
 - A Native AOT sample that round-trips an image through every encoder and decoder; CI publishes
