@@ -153,6 +153,11 @@ internal static class ExrDecoder
         }
 
         var layout = ExrLayout.Plan(header);
+
+        // Decoding works on whole lines of the data window, which may be far larger than the
+        // display window the result has: it is held to the limit too.
+        new PixelBudget(options).Claim((long)header.DataXMax - header.DataXMin + 1, (long)header.DataYMax - header.DataYMin + 1, layout.Format);
+
         var width = header.DisplayWidth;
         var height = header.DisplayHeight;
         var maxLine = 0L;

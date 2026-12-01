@@ -128,6 +128,11 @@ internal sealed class JpegDecoder
                     ReadQuantization(body);
                     break;
                 case 0xDD:
+                    if (body.Length < 2)
+                    {
+                        throw new InvalidImageContentException("The JPEG restart interval segment is truncated.");
+                    }
+
                     _restartInterval = BinaryPrimitives.ReadUInt16BigEndian(body);
                     break;
                 case 0xDA:
@@ -326,7 +331,7 @@ internal sealed class JpegDecoder
             throw new InvalidImageContentException("A JPEG scan comes before the frame header.");
         }
 
-        var count = header[0];
+        var count = header.Length > 0 ? header[0] : 0;
         if (count is 0 or > 4 || header.Length < 4 + count * 2)
         {
             throw new InvalidImageContentException("A JPEG scan header is invalid.");

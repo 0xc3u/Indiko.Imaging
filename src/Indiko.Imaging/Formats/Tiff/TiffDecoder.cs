@@ -435,7 +435,8 @@ internal static class TiffDecoder
                 return ReadOnlyMemory<byte>.Empty;
             }
 
-            if (offset + count > _data.Length)
+            // Not offset + count: a count read from a 64-bit field can make the sum wrap.
+            if (count > _data.Length - offset)
             {
                 truncated = true;
                 count = _data.Length - offset;
